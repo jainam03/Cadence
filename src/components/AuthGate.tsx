@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Database,
   Loader2,
@@ -52,6 +53,8 @@ declare global {
 interface AuthGateProps {
   authConfig: AuthConfig | null;
   configError: string | null;
+  initialMode?: 'login' | 'register';
+  onBackToHome?: () => void;
   onAuthenticated: (bundle: WorkspaceBundle) => void;
   onRetryConfig: () => void;
 }
@@ -59,10 +62,12 @@ interface AuthGateProps {
 export function AuthGate({
   authConfig,
   configError,
+  initialMode = 'login',
+  onBackToHome,
   onAuthenticated,
   onRetryConfig,
 }: AuthGateProps) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -70,6 +75,11 @@ export function AuthGate({
   const [error, setError] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setMode(initialMode);
+    setError(null);
+  }, [initialMode]);
 
   const dbConfigured = authConfig?.dbConfigured ?? true;
   const googleClientId = authConfig?.googleClientId ?? null;
@@ -169,10 +179,32 @@ export function AuthGate({
   return (
     <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A] flex flex-col">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-          <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-            Cadence
-          </span>
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6">
+          <div className="flex items-center gap-4 min-w-0">
+            {onBackToHome ? (
+              <button
+                type="button"
+                onClick={onBackToHome}
+                className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-700 transition-colors"
+              >
+                Cadence
+              </button>
+            ) : (
+              <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+                Cadence
+              </span>
+            )}
+            {onBackToHome && (
+              <button
+                type="button"
+                onClick={onBackToHome}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to home
+              </button>
+            )}
+          </div>
           <span className="text-xs font-medium text-slate-500 whitespace-nowrap shrink-0">
             Step 1 of 2 · Sign in
           </span>

@@ -602,7 +602,8 @@ app.post('/api/evaluate', async (req: Request, res: Response) => {
     ].join('\n');
 
     const ai = createGeminiClient(apiKey);
-    const interaction = await ai.interactions.create({
+    let evalTimeoutId: ReturnType<typeof setTimeout> | undefined;
+    const interactionPromise = ai.interactions.create({
       model: 'gemini-helium',
       input: prompt,
       system_instruction:
@@ -714,10 +715,28 @@ app.post('/api/evaluate', async (req: Request, res: Response) => {
       },
     });
 
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      evalTimeoutId = setTimeout(() => {
+        const timeoutErr = new Error(
+          'Evaluation took too long to respond. Please retry in a moment.'
+        );
+        timeoutErr.name = 'EvaluateTimeoutError';
+        reject(timeoutErr);
+      }, 45000);
+    });
+
+    const interaction = await Promise.race([interactionPromise, timeoutPromise]).finally(() => {
+      if (evalTimeoutId) clearTimeout(evalTimeoutId);
+    });
+
     const jsonStr = extractJsonString(interaction.output_text);
     const report = JSON.parse(jsonStr);
     res.json({ report });
   } catch (err) {
+    if (err instanceof Error && err.name === 'EvaluateTimeoutError') {
+      res.status(504).json({ error: err.message });
+      return;
+    }
     console.error('Evaluate error:', err instanceof Error ? err.message : 'unknown error');
     const formatted = formatApiError(err);
     res.status(formatted.status).json({ error: formatted.message });

@@ -1,5 +1,13 @@
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, FileDown, Layers, Loader2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  FileDown,
+  Layers,
+  Loader2,
+} from 'lucide-react';
 import { LEVEL_LABELS, TRACK_LABELS } from '../data/questions';
 import type { InterviewLoop, SavedSession } from '../types';
 
@@ -21,18 +29,77 @@ export function LoopSummaryView({
   onStartNewLoop,
 }: LoopSummaryViewProps) {
   const [exporting, setExporting] = useState(false);
+  const [hydratedRounds, setHydratedRounds] = useState<SavedSession[]>(rounds);
+  const [loadingInsights, setLoadingInsights] = useState(false);
 
-  const avgWpmList = rounds.filter((r) => r.metrics.wpm > 0);
+  // Hydrate summary-only round records so cross-round strengths & gaps work even after reload
+  useEffect(() => {
+    setHydratedRounds(rounds);
+    const missingDetails = rounds.some((r) => r.isSummaryOnly);
+    if (!missingDetails) return;
+
+    let cancelled = false;
+    setLoadingInsights(true);
+    Promise.all(rounds.map((r) => onEnsureFullSession(r)))
+      .then((full) => {
+        if (!cancelled) setHydratedRounds(full);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInsights(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rounds, onEnsureFullSession]);
+
+  const avgWpmList = hydratedRounds.filter((r) => r.metrics.wpm > 0);
   const avgWpm =
     avgWpmList.length > 0
-      ? Math.round(avgWpmList.reduce((sum, r) => sum + r.metrics.wpm, 0) / avgWpmList.length)
+      ? Math.round(
+          avgWpmList.reduce((sum, r) => sum + r.metrics.wpm, 0) / avgWpmList.length
+        )
       : 0;
-  const totalFillers = rounds.reduce((sum, r) => sum + r.metrics.fillerCount, 0);
+  const totalFillers = hydratedRounds.reduce((sum, r) => sum + r.metrics.fillerCount, 0);
+
+  const dimensionAverages = useMemo(() => {
+    if (hydratedRounds.length === 0) return [];
+    const keys = [
+      ['clarity', 'Clarity'],
+      ['structure', 'Structure'],
+      ['pacing', 'Pacing'],
+      ['depth', 'Depth'],
+    ] as const;
+    return keys.map(([key, label]) => {
+      const sum = hydratedRounds.reduce(
+        (acc, r) => acc + (r.report.dimensionScores?.[key]?.score ?? 0),
+        0
+      );
+      return {
+        key,
+        label,
+        score: Math.round(sum / hydratedRounds.length),
+      };
+    });
+  }, [hydratedRounds]);
+
+  const crossRoundInsights = useMemo(() => {
+    const strengths: { roundNum: number; text: string }[] = [];
+    const gaps: { roundNum: number; text: string }[] = [];
+    hydratedRounds.forEach((r, idx) => {
+      if (r.report.strengths?.[0]) {
+        strengths.push({ roundNum: idx + 1, text: r.report.strengths[0] });
+      }
+      if (r.report.improvements?.[0]) {
+        gaps.push({ roundNum: idx + 1, text: r.report.improvements[0] });
+      }
+    });
+    return { strengths, gaps };
+  }, [hydratedRounds]);
 
   const handleExportPdf = async () => {
     setExporting(true);
     try {
-      const fullRounds = await Promise.all(rounds.map((r) => onEnsureFullSession(r)));
+      const fullRounds = await Promise.all(hydratedRounds.map((r) => onEnsureFullSession(r)));
       const { downloadLoopPdf } = await import('../lib/pdfExport');
       downloadLoopPdf(loop, fullRounds);
     } finally {
@@ -56,7 +123,7 @@ export function LoopSummaryView({
           <button
             type="button"
             onClick={handleExportPdf}
-            disabled={exporting || rounds.length === 0}
+            disabled={exporting || hydratedRounds.length === 0}
             className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {exporting ? (
@@ -132,13 +199,99 @@ export function LoopSummaryView({
           <div>
             <p className="text-xs text-slate-500">Best Round</p>
             <p className="mt-1 font-mono text-xl font-semibold text-slate-900 tabular-nums">
-              {rounds.length > 0
-                ? `${Math.max(...rounds.map((r) => r.report.overallScore))}/100`
+              {hydratedRounds.length > 0
+                ? `${Math.max(...hydratedRounds.map((r) => r.report.overallScore))}/100`
                 : '—'}
             </p>
           </div>
         </div>
+
+        {dimensionAverages.length > 0 && (
+          <div className="mt-6 grid gap-4 border-t border-slate-100 pt-6 sm:grid-cols-2 lg:grid-cols-4">
+            {dimensionAverages.map((dim) => (
+              <div key={dim.key} className="space-y-1.5">
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="font-medium text-slate-600">{dim.label}</span>
+                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {dim.score}/100
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className={`h-full rounded-full ${
+                      dim.score >= 80
+                        ? 'bg-emerald-600'
+                        : dim.score >= 65
+                          ? 'bg-blue-700'
+                          : 'bg-amber-500'
+                    }`}
+                    style={{ width: `${Math.max(4, Math.min(100, dim.score))}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
+
+      {/* Cross-Round Strengths & Gaps */}
+      {(loadingInsights ||
+        crossRoundInsights.strengths.length > 0 ||
+        crossRoundInsights.gaps.length > 0) && (
+        <section className="grid gap-6 md:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="mb-4 flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                Cross-Round Strengths
+              </h2>
+            </div>
+            {loadingInsights ? (
+              <div className="space-y-2.5">
+                <div className="h-4 w-full animate-pulse rounded bg-slate-100" />
+                <div className="h-4 w-5/6 animate-pulse rounded bg-slate-100" />
+              </div>
+            ) : (
+              <ul className="space-y-3 text-sm leading-relaxed text-slate-600">
+                {crossRoundInsights.strengths.map((item) => (
+                  <li key={item.roundNum} className="flex gap-2.5">
+                    <span className="font-mono text-xs font-medium text-emerald-700 shrink-0 pt-0.5">
+                      R{item.roundNum}
+                    </span>
+                    <span>{item.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="mb-4 flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 text-amber-600" />
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                Priority Gaps to Focus On
+              </h2>
+            </div>
+            {loadingInsights ? (
+              <div className="space-y-2.5">
+                <div className="h-4 w-full animate-pulse rounded bg-slate-100" />
+                <div className="h-4 w-5/6 animate-pulse rounded bg-slate-100" />
+              </div>
+            ) : (
+              <ul className="space-y-3 text-sm leading-relaxed text-slate-600">
+                {crossRoundInsights.gaps.map((item) => (
+                  <li key={item.roundNum} className="flex gap-2.5">
+                    <span className="font-mono text-xs font-medium text-amber-700 shrink-0 pt-0.5">
+                      R{item.roundNum}
+                    </span>
+                    <span>{item.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Round-by-Round Comparison */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
@@ -147,13 +300,13 @@ export function LoopSummaryView({
             Round-by-Round Results
           </h2>
         </div>
-        {rounds.length === 0 ? (
+        {hydratedRounds.length === 0 ? (
           <div className="px-6 py-10 text-center text-sm text-slate-500">
             Individual round reports are unavailable or were deleted.
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {rounds.map((round, idx) => (
+            {hydratedRounds.map((round, idx) => (
               <div
                 key={round.id}
                 className="flex flex-wrap items-center justify-between gap-4 px-6 py-5 transition-colors hover:bg-slate-50/60"

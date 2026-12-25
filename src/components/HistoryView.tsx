@@ -44,6 +44,7 @@ export function HistoryView({
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeMetric, setActiveMetric] = useState<MetricSeriesKey>('overall');
+  const [paceChartMode, setPaceChartMode] = useState<'wpm' | 'fillers'>('wpm');
   const [hoveredScoreIdx, setHoveredScoreIdx] = useState<number | null>(null);
   const [hoveredPaceIdx, setHoveredPaceIdx] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -225,8 +226,35 @@ export function HistoryView({
     .map((p) => `${p.x},${p.y}`)
     .join(' ');
 
+  const maxFillerRate = Math.max(
+    6,
+    Math.ceil(Math.max(...ordered.map((s) => s.metrics.fillerRatePerMin || 0), 0) + 1)
+  );
+  const fillerPoints = ordered.map((s, idx) => {
+    const rate = Math.max(0, s.metrics.fillerRatePerMin || 0);
+    const x =
+      ordered.length === 1 ? sPadL + sInnerW / 2 : sPadL + (idx / (ordered.length - 1)) * sInnerW;
+    const y = sPadT + (1 - Math.min(maxFillerRate, rate) / maxFillerRate) * sInnerH;
+    return {
+      x,
+      y,
+      wpm: s.metrics.wpm || 0,
+      fillerRate: Number(rate.toFixed(1)),
+      title: s.question.title,
+      date: new Date(s.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+    };
+  });
+  const fillerPolyline = fillerPoints.map((p) => `${p.x},${p.y}`).join(' ');
+  const fillerGoalY = sPadT + (1 - Math.min(2, maxFillerRate) / maxFillerRate) * sInnerH;
+  const fillerGoalBotY = sPadT + sInnerH;
+
   const hoveredScore = hoveredScoreIdx !== null ? scorePoints[hoveredScoreIdx] : null;
-  const hoveredPace = hoveredPaceIdx !== null ? pacePoints[hoveredPaceIdx] : null;
+  const hoveredPace =
+    hoveredPaceIdx !== null
+      ? paceChartMode === 'wpm'
+        ? pacePoints[hoveredPaceIdx]
+        : fillerPoints[hoveredPaceIdx]
+      : null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 pb-16">
@@ -479,80 +507,203 @@ export function HistoryView({
 
           {/* Speaking Cadence & Filler Rate */}
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
-            <div className="mb-4 flex items-baseline justify-between gap-2">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-900">
-                  Speaking Pace &amp; Fillers
+                  {paceChartMode === 'wpm' ? 'Speaking Pace' : 'Filler Rate Trend'}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Shaded band marks the 130–160 WPM optimal zone
+                  {paceChartMode === 'wpm'
+                    ? 'Shaded band marks the 130–160 WPM optimal zone'
+                    : 'Shaded band marks the target ≤ 2.0 fillers per minute'}
                 </p>
               </div>
-              <span className="font-mono text-xs text-emerald-700 tabular-nums whitespace-nowrap">
-                130–160 WPM
-              </span>
+              <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaceChartMode('wpm');
+                    setHoveredPaceIdx(null);
+                  }}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    paceChartMode === 'wpm'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Pace (WPM)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaceChartMode('fillers');
+                    setHoveredPaceIdx(null);
+                  }}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    paceChartMode === 'fillers'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Fillers/min
+                </button>
+              </div>
             </div>
 
             <div className="relative">
-              <svg
-                viewBox={`0 0 ${paceW} ${paceH}`}
-                className="h-44 w-full overflow-visible"
-                role="img"
-                aria-label="Speaking pace in words per minute over time"
-                onMouseLeave={() => setHoveredPaceIdx(null)}
-              >
-                {/* Optimal 130-160 WPM band */}
-                <rect
-                  x={sPadL}
-                  y={optimalTopY}
-                  width={sInnerW}
-                  height={Math.max(4, optimalBotY - optimalTopY)}
-                  fill="#DCFCE7"
-                  opacity="0.7"
-                />
-                {[80, 150, 220].map((val) => {
-                  const y = sPadT + (1 - (val - minWpm) / (maxWpm - minWpm)) * sInnerH;
-                  return (
-                    <g key={val}>
-                      <line
-                        x1={sPadL}
-                        x2={paceW - sPadR}
-                        y1={y}
-                        y2={y}
-                        stroke="#E2E8F0"
-                        strokeWidth="1"
-                      />
-                      <text
-                        x={sPadL - 8}
-                        y={y + 3}
-                        textAnchor="end"
-                        fill="#64748B"
-                        fontSize="10"
-                        fontFamily="IBM Plex Mono, monospace"
-                      >
-                        {val}
-                      </text>
-                    </g>
-                  );
-                })}
-                {pacePolyline && (
+              {paceChartMode === 'wpm' ? (
+                <svg
+                  viewBox={`0 0 ${paceW} ${paceH}`}
+                  className="h-44 w-full overflow-visible"
+                  role="img"
+                  aria-label="Speaking pace in words per minute over time"
+                  onMouseLeave={() => setHoveredPaceIdx(null)}
+                >
+                  <rect
+                    x={sPadL}
+                    y={optimalTopY}
+                    width={sInnerW}
+                    height={Math.max(4, optimalBotY - optimalTopY)}
+                    fill="#DCFCE7"
+                    opacity="0.7"
+                  />
+                  {[80, 150, 220].map((val) => {
+                    const y = sPadT + (1 - (val - minWpm) / (maxWpm - minWpm)) * sInnerH;
+                    return (
+                      <g key={val}>
+                        <line
+                          x1={sPadL}
+                          x2={paceW - sPadR}
+                          y1={y}
+                          y2={y}
+                          stroke="#E2E8F0"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={sPadL - 8}
+                          y={y + 3}
+                          textAnchor="end"
+                          fill="#64748B"
+                          fontSize="10"
+                          fontFamily="IBM Plex Mono, monospace"
+                        >
+                          {val}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {pacePolyline && (
+                    <polyline
+                      fill="none"
+                      stroke="#0F172A"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={pacePolyline}
+                    />
+                  )}
+                  {pacePoints.map((p, idx) =>
+                    p.wpm > 0 ? (
+                      <g key={idx}>
+                        <circle
+                          cx={p.x}
+                          cy={p.y}
+                          r={hoveredPaceIdx === idx ? '6' : '4'}
+                          fill={p.wpm >= 130 && p.wpm <= 160 ? '#16A34A' : '#D97706'}
+                          stroke="#FFFFFF"
+                          strokeWidth="2"
+                        />
+                        <circle
+                          cx={p.x}
+                          cy={p.y}
+                          r="14"
+                          fill="transparent"
+                          className="cursor-pointer"
+                          tabIndex={0}
+                          onMouseEnter={() => setHoveredPaceIdx(idx)}
+                          onFocus={() => setHoveredPaceIdx(idx)}
+                          onBlur={() => setHoveredPaceIdx(null)}
+                          aria-label={`${p.date}: ${p.wpm} WPM and ${p.fillerRate} fillers per minute`}
+                        />
+                      </g>
+                    ) : null
+                  )}
+                  <text
+                    x={sPadL}
+                    y={paceH - 6}
+                    fill="#64748B"
+                    fontSize="10"
+                    fontFamily="IBM Plex Mono, monospace"
+                  >
+                    {pacePoints[0]?.date}
+                  </text>
+                  <text
+                    x={paceW - sPadR}
+                    y={paceH - 6}
+                    textAnchor="end"
+                    fill="#64748B"
+                    fontSize="10"
+                    fontFamily="IBM Plex Mono, monospace"
+                  >
+                    {pacePoints[pacePoints.length - 1]?.date}
+                  </text>
+                </svg>
+              ) : (
+                <svg
+                  viewBox={`0 0 ${paceW} ${paceH}`}
+                  className="h-44 w-full overflow-visible"
+                  role="img"
+                  aria-label="Filler words per minute over time"
+                  onMouseLeave={() => setHoveredPaceIdx(null)}
+                >
+                  <rect
+                    x={sPadL}
+                    y={fillerGoalY}
+                    width={sInnerW}
+                    height={Math.max(4, fillerGoalBotY - fillerGoalY)}
+                    fill="#DCFCE7"
+                    opacity="0.7"
+                  />
+                  {[0, Math.round(maxFillerRate / 2), maxFillerRate].map((val) => {
+                    const y = sPadT + (1 - val / maxFillerRate) * sInnerH;
+                    return (
+                      <g key={val}>
+                        <line
+                          x1={sPadL}
+                          x2={paceW - sPadR}
+                          y1={y}
+                          y2={y}
+                          stroke="#E2E8F0"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={sPadL - 8}
+                          y={y + 3}
+                          textAnchor="end"
+                          fill="#64748B"
+                          fontSize="10"
+                          fontFamily="IBM Plex Mono, monospace"
+                        >
+                          {val}
+                        </text>
+                      </g>
+                    );
+                  })}
                   <polyline
                     fill="none"
                     stroke="#0F172A"
                     strokeWidth="2.2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    points={pacePolyline}
+                    points={fillerPolyline}
                   />
-                )}
-                {pacePoints.map((p, idx) =>
-                  p.wpm > 0 ? (
+                  {fillerPoints.map((p, idx) => (
                     <g key={idx}>
                       <circle
                         cx={p.x}
                         cy={p.y}
                         r={hoveredPaceIdx === idx ? '6' : '4'}
-                        fill={p.wpm >= 130 && p.wpm <= 160 ? '#16A34A' : '#D97706'}
+                        fill={p.fillerRate <= 2 ? '#16A34A' : p.fillerRate <= 4 ? '#D97706' : '#DC2626'}
                         stroke="#FFFFFF"
                         strokeWidth="2"
                       />
@@ -566,31 +717,31 @@ export function HistoryView({
                         onMouseEnter={() => setHoveredPaceIdx(idx)}
                         onFocus={() => setHoveredPaceIdx(idx)}
                         onBlur={() => setHoveredPaceIdx(null)}
-                        aria-label={`${p.date}: ${p.wpm} WPM and ${p.fillerRate} fillers per minute`}
+                        aria-label={`${p.date}: ${p.fillerRate} fillers per minute`}
                       />
                     </g>
-                  ) : null
-                )}
-                <text
-                  x={sPadL}
-                  y={paceH - 6}
-                  fill="#64748B"
-                  fontSize="10"
-                  fontFamily="IBM Plex Mono, monospace"
-                >
-                  {pacePoints[0]?.date}
-                </text>
-                <text
-                  x={paceW - sPadR}
-                  y={paceH - 6}
-                  textAnchor="end"
-                  fill="#64748B"
-                  fontSize="10"
-                  fontFamily="IBM Plex Mono, monospace"
-                >
-                  {pacePoints[pacePoints.length - 1]?.date}
-                </text>
-              </svg>
+                  ))}
+                  <text
+                    x={sPadL}
+                    y={paceH - 6}
+                    fill="#64748B"
+                    fontSize="10"
+                    fontFamily="IBM Plex Mono, monospace"
+                  >
+                    {fillerPoints[0]?.date}
+                  </text>
+                  <text
+                    x={paceW - sPadR}
+                    y={paceH - 6}
+                    textAnchor="end"
+                    fill="#64748B"
+                    fontSize="10"
+                    fontFamily="IBM Plex Mono, monospace"
+                  >
+                    {fillerPoints[fillerPoints.length - 1]?.date}
+                  </text>
+                </svg>
+              )}
 
               {hoveredPace && (
                 <div className="pointer-events-none mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-xs text-slate-600">
@@ -599,7 +750,8 @@ export function HistoryView({
                     {hoveredPace.title}
                   </span>
                   <span className="font-mono font-semibold text-slate-900 tabular-nums shrink-0">
-                    {hoveredPace.wpm} WPM · {hoveredPace.fillerRate} fillers/min
+                    {hoveredPace.wpm > 0 ? `${hoveredPace.wpm} WPM · ` : ''}
+                    {hoveredPace.fillerRate} fillers/min
                   </span>
                 </div>
               )}

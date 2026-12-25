@@ -22,6 +22,7 @@ import { ApiKeyGate } from './components/ApiKeyGate';
 import { ApiKeyModal } from './components/ApiKeyModal';
 import { AuthGate } from './components/AuthGate';
 import { CadenceVisualizer } from './components/CadenceVisualizer';
+import { LandingPage } from './components/LandingPage';
 import { LegalPage } from './components/LegalPage';
 import { TranscriptView } from './components/TranscriptView';
 
@@ -156,6 +157,8 @@ export default function App() {
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
   const [authConfigError, setAuthConfigError] = useState<string | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [showAuthGate, setShowAuthGate] = useState(false);
+  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
   const [legacyImportAvailable, setLegacyImportAvailable] = useState(false);
   const [importingLegacy, setImportingLegacy] = useState(false);
   const hydratedRef = useRef(false);
@@ -178,6 +181,17 @@ export default function App() {
   const activeLoopRef = useRef<ActiveLoopState | null>(null);
   activeLoopRef.current = activeLoop;
   const loopEvalPromisesRef = useRef<Promise<SavedSession | null>[]>([]);
+  const [evalPhase, setEvalPhase] = useState(0);
+  const [failedEvalSnapshot, setFailedEvalSnapshot] = useState<{
+    question: InterviewQuestion;
+    trackValue: InterviewTrack;
+    levelValue: ExperienceLevel;
+    roleValue: string;
+    voiceValue: VoiceOption['id'];
+    transcriptEntries: TranscriptEntry[];
+    elapsedSec: number;
+    speakingSec: number;
+  } | null>(null);
 
   const allQuestions = useMemo(
     () => [...customQuestions, ...CURATED_QUESTIONS],
@@ -432,6 +446,20 @@ export default function App() {
     }, 500);
     return () => window.clearInterval(interval);
   }, [isLive]);
+
+  // Cycle phased evaluation status cues while grading runs
+  useEffect(() => {
+    if (connectionState !== 'evaluating') {
+      setEvalPhase(0);
+      return;
+    }
+    const t1 = window.setTimeout(() => setEvalPhase(1), 2200);
+    const t2 = window.setTimeout(() => setEvalPhase(2), 5200);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [connectionState]);
 
   // Keyboard shortcuts: M toggles mute during live voice sessions, Esc closes modals
   useEffect(() => {
@@ -943,18 +971,20 @@ export default function App() {
 
     setErrorMessage(null);
     setConnectionState('evaluating');
+    const snapshot = {
+      question: selectedQuestion,
+      trackValue: track,
+      levelValue: level,
+      roleValue: role,
+      voiceValue: voiceName,
+      transcriptEntries: finalTranscript,
+      elapsedSec: elapsedRef.current,
+      speakingSec: Math.round(speakingMsRef.current / 1000),
+    };
 
     try {
-      const saved = await evaluateTranscriptSnapshot({
-        question: selectedQuestion,
-        trackValue: track,
-        levelValue: level,
-        roleValue: role,
-        voiceValue: voiceName,
-        transcriptEntries: finalTranscript,
-        elapsedSec: elapsedRef.current,
-        speakingSec: Math.round(speakingMsRef.current / 1000),
-      });
+      const saved = await evaluateTranscriptSnapshot(snapshot);
+      setFailedEvalSnapshot(null);
 
       setSessions((prev) => [saved, ...prev]);
       saveSessionToServer(saved).catch((err) => {
@@ -967,6 +997,7 @@ export default function App() {
       setActiveReport(saved);
       setConnectionState('idle');
     } catch (err) {
+      setFailedEvalSnapshot(snapshot);
       setErrorMessage(
         err instanceof Error ? err.message : 'Unable to generate structured feedback.'
       );
@@ -983,6 +1014,31 @@ export default function App() {
     track,
     voiceName,
   ]);
+
+  const handleRetryEvaluation = useCallback(async () => {
+    if (!failedEvalSnapshot) return;
+    setErrorMessage(null);
+    setConnectionState('evaluating');
+    try {
+      const saved = await evaluateTranscriptSnapshot(failedEvalSnapshot);
+      setFailedEvalSnapshot(null);
+      setSessions((prev) => [saved, ...prev]);
+      saveSessionToServer(saved).catch((err) => {
+        setErrorMessage(
+          err instanceof Error
+            ? `Report ready, but failed to sync to database: ${err.message}`
+            : 'Report ready, but failed to sync to database.'
+        );
+      });
+      setActiveReport(saved);
+      setConnectionState('idle');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to generate structured feedback.'
+      );
+      setConnectionState('error');
+    }
+  }, [evaluateTranscriptSnapshot, failedEvalSnapshot]);
 
   const handleSendText = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1168,12 +1224,18 @@ export default function App() {
               tone: 'text-emerald-700',
               icon: <Radio className="h-3.5 w-3.5" />,
             };
-      case 'evaluating':
+      case 'evaluating': {
+        const phases = [
+          'Analyzing transcript…',
+          'Scoring structure & depth…',
+          'Finalizing feedback…',
+        ];
         return {
-          label: 'Evaluating clarity and pacing…',
+          label: phases[Math.min(evalPhase, phases.length - 1)],
           tone: 'text-blue-700',
           icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />,
         };
+      }
       case 'error':
         return {
           label: 'Session interrupted',
@@ -1226,6 +1288,7 @@ export default function App() {
     activeLoopRef.current = null;
     loopEvalPromisesRef.current = [];
     setAccountModalOpen(false);
+    setShowAuthGate(false);
     setLegacyImportAvailable(false);
     hydratedRef.current = false;
     setConnectionState('idle');
@@ -1256,10 +1319,31 @@ export default function App() {
   }
 
   if (!workspaceUser) {
+    if (!showAuthGate) {
+      return (
+        <LandingPage
+          onStartSignup={() => {
+            setAuthInitialMode('register');
+            setShowAuthGate(true);
+          }}
+          onStartSignin={() => {
+            setAuthInitialMode('login');
+            setShowAuthGate(true);
+          }}
+          onOpenLegal={(page) => {
+            window.history.pushState({}, '', `/${page}`);
+            setLegalPath(page);
+          }}
+        />
+      );
+    }
+
     return (
       <AuthGate
         authConfig={authConfig}
         configError={authConfigError}
+        initialMode={authInitialMode}
+        onBackToHome={() => setShowAuthGate(false)}
         onAuthenticated={(bundle) => applyWorkspaceBundle(bundle)}
         onRetryConfig={checkAuthAndLoad}
       />
@@ -1448,7 +1532,26 @@ export default function App() {
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
                   <span>{errorMessage}</span>
                 </div>
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  {failedEvalSnapshot ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleRetryEvaluation()}
+                      className="rounded-md bg-red-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-800 whitespace-nowrap shrink-0"
+                    >
+                      Retry Evaluation
+                    </button>
+                  ) : (
+                    connectionState === 'error' && (
+                      <button
+                        type="button"
+                        onClick={() => void startSession()}
+                        className="rounded-md bg-red-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-800 whitespace-nowrap shrink-0"
+                      >
+                        Retry Connection
+                      </button>
+                    )
+                  )}
                   <button
                     type="button"
                     onClick={() => setKeyModalOpen(true)}
@@ -1458,7 +1561,10 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setErrorMessage(null)}
+                    onClick={() => {
+                      setErrorMessage(null);
+                      setFailedEvalSnapshot(null);
+                    }}
                     className="text-xs font-medium text-red-700 hover:underline whitespace-nowrap shrink-0"
                   >
                     Dismiss
@@ -1487,6 +1593,14 @@ export default function App() {
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>{activeLoop.title}</span>
+                  {activeLoop.roundSessions.length > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-medium text-emerald-800">
+                        {activeLoop.roundSessions.length} graded
+                      </span>
+                    </>
+                  )}
                   {activeLoop.pendingCount > 0 && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -1780,7 +1894,9 @@ export default function App() {
                           <Mic className="h-4 w-4" />
                         )}
                         {connectionState === 'evaluating'
-                          ? 'Generating Report…'
+                          ? ['Analyzing transcript…', 'Scoring structure…', 'Finalizing feedback…'][
+                              Math.min(evalPhase, 2)
+                            ]
                           : activeLoop
                             ? `Start Round ${activeLoop.currentIndex + 1}`
                             : practiceMode === 'loop'
