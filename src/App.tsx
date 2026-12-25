@@ -5,6 +5,7 @@ import {
   ChevronUp,
   FileUp,
   HelpCircle,
+  KeyRound,
   Layers,
   Loader2,
   Mic,
@@ -24,6 +25,7 @@ import { AuthGate } from './components/AuthGate';
 import { CadenceVisualizer } from './components/CadenceVisualizer';
 import { LandingPage } from './components/LandingPage';
 import { LegalPage } from './components/LegalPage';
+import { ThemeToggle } from './components/ThemeToggle';
 import { TranscriptView } from './components/TranscriptView';
 
 const FeedbackReportView = lazy(() =>
@@ -1368,7 +1370,7 @@ export default function App() {
             className="flex items-center gap-2 font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
             <span className="cadence-brand-mark" aria-hidden="true">C</span>
-            <span>Cadence</span>
+            <span className="font-display-serif text-xl font-medium">Cadence</span>
           </button>
 
           <nav className="hidden items-center gap-6 text-sm font-medium md:flex" aria-label="Main navigation">
@@ -1399,28 +1401,33 @@ export default function App() {
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={() => setAccountModalOpen(true)}
-              className="relative py-5 text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0"
-            >
-              {workspaceUser.displayName.split(' ')[0] || 'Account'}
-            </button>
+          </nav>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggle compact />
             <button
               type="button"
               onClick={() => setKeyModalOpen(true)}
-              className="relative py-5 text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0"
+              title="Manage Gemini API key"
+              className="cadence-theme-toggle hidden h-9 items-center gap-1.5 rounded-md px-3 text-xs font-medium md:inline-flex whitespace-nowrap shrink-0"
             >
+              <KeyRound className="h-3.5 w-3.5" />
               API Key
             </button>
-          </nav>
-
-          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(true)}
+              title="Account settings"
+              className="cadence-theme-toggle hidden h-9 items-center gap-1.5 rounded-md px-3 text-xs font-medium md:inline-flex whitespace-nowrap shrink-0"
+            >
+              <UserRound className="h-3.5 w-3.5 text-slate-500" />
+              {workspaceUser.displayName.split(' ')[0] || 'Account'}
+            </button>
             {isLive ? (
               <button
                 type="button"
                 onClick={handleEndAndEvaluate}
-                className="inline-flex items-center gap-2 rounded-full bg-slate-950 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+                className="inline-flex h-9 items-center gap-2 rounded-md bg-slate-950 px-3.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
                 {activeLoop && activeLoop.currentIndex < activeLoop.questions.length - 1
@@ -1434,7 +1441,7 @@ export default function App() {
                 type="button"
                 onClick={handleStartPracticeClick}
                 disabled={connectionState === 'evaluating'}
-                className="cadence-primary inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60 whitespace-nowrap shrink-0"
+                className="cadence-primary inline-flex h-9 items-center gap-2 rounded-md px-3.5 text-xs font-medium disabled:opacity-60 whitespace-nowrap shrink-0"
               >
                 {connectionState === 'evaluating' ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1628,7 +1635,7 @@ export default function App() {
 
             {/* Pre-session workspace configuration strip */}
             {!isLive && connectionState !== 'evaluating' && !activeLoop && (
-              <section className="cadence-surface cadence-rise flex flex-col gap-4 rounded-[18px] px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+              <section className="cadence-surface flex flex-col gap-4 rounded-lg px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5">
                     <button
@@ -1695,7 +1702,7 @@ export default function App() {
                       const match = allQuestions.find((q) => q.track === nextTrack);
                       if (match) setSelectedQuestion(match);
                     }}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800"
+                    className="cadence-control rounded-md px-3 py-2 text-xs font-medium text-slate-800"
                   >
                     {(
                       [
@@ -1772,9 +1779,9 @@ export default function App() {
             )}
 
             {/* Two-Zone Sandbox Stage */}
-            <div className="cadence-rise grid gap-5 lg:grid-cols-12 lg:items-stretch">
+            <div className="grid gap-5 lg:grid-cols-12 lg:items-stretch">
               {/* Left Stage (~60% width) */}
-              <section className="cadence-studio flex min-h-[620px] flex-col justify-between rounded-[22px] p-6 text-white sm:p-8 lg:col-span-8">
+              <section data-state={connectionState} className="cadence-studio flex min-h-[620px] flex-col justify-between rounded-xl p-6 sm:p-8 lg:col-span-8">
                 <div className="space-y-6">
                   {/* Coach Header */}
                   <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
@@ -1785,7 +1792,7 @@ export default function App() {
                           alt="Mock interviewer coach portrait"
                           referrerPolicy="no-referrer"
                           onError={() => setAvatarFailed(true)}
-                          className="h-11 w-11 rounded-full border border-slate-200 object-cover object-top shrink-0"
+                          className="h-11 w-11 rounded-full border-2 border-white/20 object-cover object-top shrink-0 shadow-md"
                         />
                       ) : (
                         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-500">
@@ -1816,14 +1823,14 @@ export default function App() {
                       <span aria-hidden="true">·</span>
                       <span>{selectedQuestion.title}</span>
                     </div>
-                    <h1 className="font-display text-2xl font-semibold leading-snug tracking-tight text-white text-balance md:text-[30px]">
+                    <h1 className="font-display-serif text-2xl font-normal leading-snug tracking-tight text-[#F3F1EC] text-balance md:text-[32px]">
                       {selectedQuestion.prompt}
                     </h1>
 
                     <button
                       type="button"
                       onClick={() => setShowCues((prev) => !prev)}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-300 hover:text-white"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E08A77] hover:text-[#F3F1EC]"
                     >
                       {showCues ? (
                         <ChevronUp className="h-3.5 w-3.5" />
@@ -1849,7 +1856,7 @@ export default function App() {
                 </div>
 
                 {/* Acoustic Visualizer Stage */}
-                <div className="mt-8 rounded-[18px] border border-white/10 bg-white/[0.045] px-5 py-5 backdrop-blur-sm sm:px-6">
+                <div className="mt-8 border-y border-white/10 py-5">
                   <div className="mb-3 flex items-center justify-between text-xs">
                     <span className={`inline-flex items-center gap-1.5 font-medium ${statusDisplay.tone}`}>
                       {statusDisplay.icon}
@@ -1885,7 +1892,7 @@ export default function App() {
                         type="button"
                         onClick={handleStartPracticeClick}
                         disabled={connectionState === 'evaluating'}
-                        className="cadence-primary inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60 whitespace-nowrap shrink-0"
+                        className="cadence-primary inline-flex items-center gap-2 rounded-md px-5 py-2.5 text-sm font-medium disabled:opacity-60 whitespace-nowrap shrink-0"
                       >
                         {connectionState === 'evaluating' ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -1911,8 +1918,8 @@ export default function App() {
                           onClick={() => setIsMuted((prev) => !prev)}
                           className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                             isMuted
-                              ? 'border-amber-300 bg-amber-50 text-amber-900'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                              : 'cadence-studio-btn'
                           }`}
                         >
                           {isMuted ? (
@@ -1927,7 +1934,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={handleInterruptCoach}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+                            className="cadence-studio-btn inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium whitespace-nowrap shrink-0"
                           >
                             <VolumeX className="h-3.5 w-3.5" />
                             Interrupt
@@ -1937,7 +1944,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={handleAskHint}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+                          className="cadence-studio-btn inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium whitespace-nowrap shrink-0"
                         >
                           <HelpCircle className="h-3.5 w-3.5" />
                           Ask Hint
@@ -1946,7 +1953,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => pickNextQuestion(track)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+                          className="cadence-studio-btn inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium whitespace-nowrap shrink-0"
                         >
                           <Shuffle className="h-3.5 w-3.5" />
                           Next Question
@@ -1956,7 +1963,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleEndAndEvaluate}
-                        className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-2 rounded-md bg-white px-4 py-2 text-xs font-medium text-slate-950 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0"
                       >
                         <Square className="h-3.5 w-3.5 fill-current" />
                         {activeLoop && activeLoop.currentIndex < activeLoop.questions.length - 1
@@ -1971,7 +1978,7 @@ export default function App() {
               </section>
 
               {/* Right Live Pacing & Transcript Deck (~40% width) */}
-              <aside className="cadence-surface flex max-h-[620px] flex-col overflow-hidden rounded-[22px] lg:col-span-4">
+              <aside className="cadence-surface flex max-h-[620px] flex-col overflow-hidden rounded-xl lg:col-span-4">
                 {/* Live Cadence Readout */}
                 <div className="border-b border-[#DFE3DA] bg-[#F8F9F6] px-5 py-4">
                   <div className="grid grid-cols-3 gap-3">
@@ -1997,6 +2004,28 @@ export default function App() {
                       <p className="mt-0.5 font-mono text-xl font-semibold text-slate-900 tabular-nums">
                         {liveMetrics.totalWords}
                       </p>
+                    </div>
+                  </div>
+                  <div className="mt-3 space-y-1.5">
+                    <div className="relative h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
+                      <div
+                        className="absolute inset-y-0 bg-emerald-400/35"
+                        style={{ left: '38%', width: '26%' }}
+                        title="Optimal zone: 130–160 WPM"
+                      />
+                      {liveMetrics.wpm > 0 && (
+                        <div
+                          className="absolute top-1/2 h-3.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[#C84B31] transition-all duration-300"
+                          style={{
+                            left: `${Math.min(96, Math.max(4, ((liveMetrics.wpm - 80) / 140) * 100))}%`,
+                          }}
+                        />
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
+                      <span>80</span>
+                      <span className="text-emerald-700">130–160 WPM sweet spot</span>
+                      <span>220</span>
                     </div>
                   </div>
                   <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2 text-xs">

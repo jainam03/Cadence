@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+﻿import { useEffect, useRef } from 'react';
 import type { LiveConnectionState } from '../types';
 
 interface CadenceVisualizerProps {
@@ -27,7 +27,7 @@ export function CadenceVisualizer({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const barCount = 44;
+    const barCount = 48;
     const smoothed = new Float32Array(barCount);
     let rafId = 0;
     let frame = 0;
@@ -68,49 +68,54 @@ export function CadenceVisualizer({
         const gap = Math.max(3, Math.floor(width / (barCount * 3.1)));
         const barWidth = Math.max(2, (width - gap * (barCount - 1)) / barCount);
         const midY = height / 2;
-        const maxBarHeight = height * 0.78;
+        const maxBarHeight = height * 0.82;
+
+        // Analog VU center hairline
+        ctx.fillStyle = 'rgba(243, 241, 236, 0.12)';
+        ctx.fillRect(0, midY - 0.5, width, 1);
 
         for (let i = 0; i < barCount; i++) {
           const distFromCenter = Math.abs(i - (barCount - 1) / 2) / ((barCount - 1) / 2);
-          const envelope = Math.cos(distFromCenter * Math.PI * 0.46);
+          const envelope = Math.cos(distFromCenter * Math.PI * 0.45);
 
           let target = 0.08;
           if (levels) {
-            // Mirror gently around the center for a calm symmetrical acoustic field
             const idx = Math.min(
               barCount - 1,
               Math.floor(Math.abs(i - (barCount - 1) / 2) * 1.45)
             );
             const rawNorm = levels[idx] / 255;
-            target = Math.max(0.08, rawNorm * 1.15 * envelope);
+            target = Math.max(0.08, rawNorm * 1.18 * envelope);
           } else if (isConnecting) {
-            const wave = Math.sin(frame * 0.08 + i * 0.35) * 0.5 + 0.5;
-            target = (0.12 + wave * 0.28) * envelope;
+            const wave = Math.sin(frame * 0.09 + i * 0.34) * 0.5 + 0.5;
+            target = (0.14 + wave * 0.3) * envelope;
           } else if (state === 'idle') {
-            const breathe = Math.sin(frame * 0.025 + i * 0.18) * 0.5 + 0.5;
-            target = (0.07 + breathe * 0.09) * envelope;
+            const waveA = Math.sin(frame * 0.025 + i * 0.22) * 0.5 + 0.5;
+            const waveB = Math.sin(frame * 0.015 - i * 0.14) * 0.5 + 0.5;
+            target = (0.08 + (waveA * 0.6 + waveB * 0.4) * 0.14) * envelope;
           } else if (muted) {
             target = 0.055;
           }
 
-          smoothed[i] += (target - smoothed[i]) * 0.24;
-          const barH = Math.max(4, smoothed[i] * maxBarHeight);
+          smoothed[i] += (target - smoothed[i]) * 0.25;
+          const barH = Math.max(3, smoothed[i] * maxBarHeight);
           const x = i * (barWidth + gap);
           const y = midY - barH / 2;
 
           if (isCoachSpeaking) {
-            ctx.fillStyle = `rgba(29, 78, 216, ${0.42 + smoothed[i] * 0.55})`;
+            ctx.fillStyle = `rgba(223, 98, 71, ${Math.min(1, 0.55 + smoothed[i] * 0.45)})`;
           } else if (isListening && !muted) {
-            ctx.fillStyle = `rgba(5, 150, 105, ${0.38 + smoothed[i] * 0.58})`;
+            ctx.fillStyle = `rgba(79, 179, 142, ${Math.min(1, 0.52 + smoothed[i] * 0.48)})`;
           } else if (isConnecting) {
-            ctx.fillStyle = `rgba(71, 85, 105, ${0.28 + smoothed[i] * 0.4})`;
+            ctx.fillStyle = `rgba(214, 211, 203, ${0.32 + smoothed[i] * 0.45})`;
+          } else if (muted) {
+            ctx.fillStyle = 'rgba(226, 179, 84, 0.48)';
           } else {
-            ctx.fillStyle = 'rgba(148, 163, 184, 0.48)';
+            ctx.fillStyle = `rgba(184, 180, 170, ${0.26 + smoothed[i] * 0.45})`;
           }
 
-          const radius = Math.min(barWidth / 2, 3);
           ctx.beginPath();
-          ctx.roundRect(x, y, barWidth, barH, radius);
+          ctx.roundRect(x, y, barWidth, barH, 1.5);
           ctx.fill();
         }
       }

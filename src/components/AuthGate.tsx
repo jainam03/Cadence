@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { STUDIO_IMAGES } from '../data/questions';
+import { ThemeToggle } from './ThemeToggle';
 import {
   loginAccountApi,
   loginWithGoogleApi,
@@ -178,20 +179,22 @@ export function AuthGate({
 
   return (
     <div className="cadence-shell min-h-screen text-[#171A21] flex flex-col">
-      <header className="border-b border-slate-200 bg-white">
+      <header className="cadence-header sticky top-0 z-30 border-b">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6">
           <div className="flex items-center gap-4 min-w-0">
             {onBackToHome ? (
               <button
                 type="button"
                 onClick={onBackToHome}
-                className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-700 transition-colors"
+                className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-950 whitespace-nowrap shrink-0 hover:text-blue-700 transition-colors"
               >
-                Cadence
+                <span className="cadence-brand-mark" aria-hidden="true">C</span>
+                <span>Cadence</span>
               </button>
             ) : (
-              <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-                Cadence
+              <span className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-950 whitespace-nowrap shrink-0">
+                <span className="cadence-brand-mark" aria-hidden="true">C</span>
+                <span>Cadence</span>
               </span>
             )}
             {onBackToHome && (
@@ -205,14 +208,21 @@ export function AuthGate({
               </button>
             )}
           </div>
-          <span className="text-xs font-medium text-slate-500 whitespace-nowrap shrink-0">
-            Step 1 of 2 · Sign in
-          </span>
+          <div className="flex items-center gap-3 shrink-0">
+            <ThemeToggle compact />
+            <div className="hidden items-center gap-2 text-[11px] font-medium sm:flex">
+            <span className="font-semibold text-slate-900">1. Account</span>
+            <span className="text-slate-300">/</span>
+            <span className="text-slate-400">2. API Key</span>
+            <span className="text-slate-300">/</span>
+            <span className="text-slate-400">3. Studio</span>
+            </div>
+          </div>
         </div>
       </header>
 
       <main className="flex flex-1 items-center justify-center px-6 py-10">
-        <div className="cadence-surface grid w-full max-w-5xl overflow-hidden rounded-[22px] lg:grid-cols-12 lg:items-stretch">
+        <div className="cadence-surface grid w-full max-w-5xl overflow-hidden rounded-xl lg:grid-cols-12 lg:items-stretch">
           {/* Left Studio Column */}
           <section className="relative flex flex-col justify-end overflow-hidden bg-slate-900 p-8 lg:col-span-6 lg:min-h-[520px]">
             {!imgFailed ? (
@@ -435,7 +445,7 @@ export function AuthGate({
               <button
                 type="submit"
                 disabled={submitting || !dbConfigured}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-55"
+                className="cadence-primary inline-flex w-full items-center justify-center gap-2 rounded-md px-5 py-2.5 text-sm font-medium disabled:opacity-55"
               >
                 {submitting ? (
                   <>

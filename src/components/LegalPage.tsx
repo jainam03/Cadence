@@ -1,4 +1,5 @@
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
+import { ThemeToggle } from './ThemeToggle';
 
 interface LegalPageProps {
   page: 'privacy' | 'terms';
@@ -9,20 +10,23 @@ export function LegalPage({ page, onBack }: LegalPageProps) {
   const isPrivacy = page === 'privacy';
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A]">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="cadence-shell min-h-screen text-slate-900">
+      <header className="cadence-header sticky top-0 z-30 border-b">
         <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-6">
           <span className="font-display text-lg font-bold tracking-tight text-slate-900">
             Cadence
           </span>
-          <button
+          <div className="flex items-center gap-3 shrink-0">
+            <ThemeToggle compact />
+            <button
             type="button"
             onClick={onBack}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Cadence
-          </button>
+            </button>
+          </div>
         </div>
       </header>
 
