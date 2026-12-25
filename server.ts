@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import express, { type Request, type Response } from 'express';
+import cors from 'cors';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
 import http from 'http';
 import mammoth from 'mammoth';
@@ -8,6 +9,37 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
+import {
+  clearSessionCookie,
+  extractSessionToken,
+  getAllowedOrigins,
+  getGoogleClientId,
+  hashPassword,
+  isCrossOriginRequest,
+  setSessionCookie,
+  signSessionToken,
+  verifyGoogleIdToken,
+  verifyPassword,
+  verifySessionToken,
+} from './server/auth.ts';
+import {
+  createEmailUser,
+  deleteInterviewSession,
+  deleteTailoredPrep,
+  findUserAuthDocByEmail,
+  findUserById,
+  getUserBundle,
+  isMongoConfigured,
+  MongoNotConfiguredError,
+  pingMongo,
+  saveUserPreferences,
+  touchUserLogin,
+  upsertCustomQuestion,
+  upsertGoogleUser,
+  upsertInterviewSession,
+  upsertTailoredPrep,
+  type DbUser,
+} from './server/mongo.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -270,9 +302,114 @@ function extractJsonString(text: string | undefined): string {
   return trimmed;
 }
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+interface AuthedRequest extends Request {
+  user?: DbUser;
+}
+
+function handleDbError(res: Response, err: unknown, label: string): void {
+  if (err instanceof MongoNotConfiguredError) {
+    res.status(503).json({
+      code: 'DB_NOT_CONFIGURED',
+      error: err.message,
+    });
+    return;
+  }
+  console.error(`${label}:`, err instanceof Error ? err.message : 'unknown error');
+  res.status(500).json({ error: 'Unable to reach the database right now. Please try again.' });
+}
+
+function verifyAllowedOrigin(req: Request, res: Response): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  if (!isCrossOriginRequest(req)) return true;
+
+  const normalized = origin.replace(/\/$/, '').toLowerCase();
+  const allowed = getAllowedOrigins().map((o) => o.toLowerCase());
+  if (allowed.includes(normalized)) return true;
+
+  res.status(403).json({ error: 'Origin is not permitted by CORS policy.' });
+  return false;
+}
+
+async function requireAuth(
+  req: AuthedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!isMongoConfigured()) {
+      res.status(503).json({
+        code: 'DB_NOT_CONFIGURED',
+        error: new MongoNotConfiguredError().message,
+      });
+      return;
+    }
+
+    const token = extractSessionToken(req);
+    const claims = verifySessionToken(token);
+    if (!claims) {
+      res.status(401).json({ code: 'AUTH_REQUIRED', error: 'Please sign in to continue.' });
+      return;
+    }
+
+    const user = await findUserById(claims.sub);
+    if (!user) {
+      clearSessionCookie(res, req);
+      res.status(401).json({ code: 'AUTH_REQUIRED', error: 'Session expired. Please sign in again.' });
+      return;
+    }
+
+    req.user = user;
+    next();
+  } catch (err) {
+    handleDbError(res, err, 'Auth middleware error');
+  }
+}
+
+function normalizeRecordId(raw: unknown, prefix: string): string {
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    if (cleaned.length >= 3 && cleaned.length <= 120) return cleaned;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function normalizeIsoDate(raw: unknown): string {
+  if (typeof raw === 'string' && !Number.isNaN(Date.parse(raw))) {
+    return new Date(raw).toISOString();
+  }
+  return new Date().toISOString();
+}
+
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '1mb' }));
+app.set('trust proxy', 1);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      const allowed = getAllowedOrigins().map((o) => o.toLowerCase());
+      const normalized = origin.replace(/\/$/, '').toLowerCase();
+      if (allowed.includes(normalized)) {
+        callback(null, true);
+        return;
+      }
+      // Same-origin browsers sometimes omit/match host; reject unknown cross-origins cleanly
+      callback(null, false);
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-gemini-api-key'],
+  })
+);
+
+app.use(express.json({ limit: '2mb' }));
 
 // Never cache API responses carrying user-specific interview results
 app.use('/api', (_req, res, next) => {
@@ -280,8 +417,18 @@ app.use('/api', (_req, res, next) => {
   next();
 });
 
-app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ ok: true, mode: 'byok' });
+app.get('/api/health', async (_req: Request, res: Response) => {
+  const dbConfigured = isMongoConfigured();
+  const dbConnected = dbConfigured ? await pingMongo() : false;
+  res.json({
+    ok: true,
+    mode: 'byok',
+    architecture: '3-tier',
+    database: 'mongodb',
+    dbConfigured,
+    dbConnected,
+    googleAuthConfigured: Boolean(getGoogleClientId()),
+  });
 });
 
 app.post('/api/verify-key', async (req: Request, res: Response) => {
@@ -884,6 +1031,334 @@ app.post(
   }
 );
 
+// Public auth config (exposes non-secret Google Client ID and setup state only)
+app.get('/api/auth/config', (_req: Request, res: Response) => {
+  res.json({
+    dbConfigured: isMongoConfigured(),
+    googleClientId: getGoogleClientId(),
+  });
+});
+
+app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const bundle = await getUserBundle(user.id);
+    res.json({ user, ...bundle });
+  } catch (err) {
+    handleDbError(res, err, 'Auth me error');
+  }
+});
+
+app.post('/api/auth/register', async (req: Request, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    if (!isMongoConfigured()) throw new MongoNotConfiguredError();
+
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const displayName = sanitizeText(req.body?.displayName, 60) || 'Candidate';
+
+    if (!EMAIL_REGEX.test(email) || email.length > 120) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({ error: 'Password must be between 8 and 128 characters.' });
+      return;
+    }
+
+    const { hash, salt } = hashPassword(password);
+    const result = await createEmailUser({
+      email,
+      displayName,
+      passwordHash: hash,
+      passwordSalt: salt,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+
+    const token = signSessionToken(result.user.id, result.user.email);
+    setSessionCookie(res, req, token);
+    const bundle = await getUserBundle(result.user.id);
+    res.status(201).json({
+      user: result.user,
+      ...bundle,
+      ...(isCrossOriginRequest(req) ? { sessionToken: token } : {}),
+    });
+  } catch (err) {
+    handleDbError(res, err, 'Register error');
+  }
+});
+
+app.post('/api/auth/login', async (req: Request, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    if (!isMongoConfigured()) throw new MongoNotConfiguredError();
+
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!EMAIL_REGEX.test(email) || !password) {
+      res.status(400).json({ error: 'Please enter your email and password.' });
+      return;
+    }
+
+    const doc = await findUserAuthDocByEmail(email);
+    if (!doc || !doc.passwordHash || !doc.passwordSalt) {
+      res.status(401).json({
+        error: doc?.authProviders?.includes('google')
+          ? 'This account uses Google Sign-In. Please continue with Google.'
+          : 'Invalid email or password.',
+      });
+      return;
+    }
+
+    if (!verifyPassword(password, doc.passwordHash, doc.passwordSalt)) {
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+
+    await touchUserLogin(doc.id);
+    const publicUser: DbUser = {
+      id: doc.id,
+      email: doc.email,
+      displayName: doc.displayName,
+      authProviders: doc.authProviders,
+      pictureUrl: doc.pictureUrl ?? null,
+      createdAt: doc.createdAt,
+      lastLoginAt: new Date().toISOString(),
+    };
+
+    const token = signSessionToken(publicUser.id, publicUser.email);
+    setSessionCookie(res, req, token);
+    const bundle = await getUserBundle(publicUser.id);
+    res.json({
+      user: publicUser,
+      ...bundle,
+      ...(isCrossOriginRequest(req) ? { sessionToken: token } : {}),
+    });
+  } catch (err) {
+    handleDbError(res, err, 'Login error');
+  }
+});
+
+app.post('/api/auth/google', async (req: Request, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    if (!isMongoConfigured()) throw new MongoNotConfiguredError();
+
+    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+    if (!idToken) {
+      res.status(400).json({ error: 'Google sign-in credential is required.' });
+      return;
+    }
+
+    const verified = await verifyGoogleIdToken(idToken);
+    if (!verified.ok) {
+      res.status(401).json({ error: verified.error });
+      return;
+    }
+
+    const user = await upsertGoogleUser({
+      googleSub: verified.sub,
+      email: verified.email,
+      displayName: verified.displayName,
+      pictureUrl: verified.pictureUrl,
+    });
+
+    const token = signSessionToken(user.id, user.email);
+    setSessionCookie(res, req, token);
+    const bundle = await getUserBundle(user.id);
+    res.json({
+      user,
+      ...bundle,
+      ...(isCrossOriginRequest(req) ? { sessionToken: token } : {}),
+    });
+  } catch (err) {
+    handleDbError(res, err, 'Google login error');
+  }
+});
+
+app.post('/api/auth/logout', (req: Request, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  clearSessionCookie(res, req);
+  res.json({ ok: true });
+});
+
+// Authenticated MongoDB Atlas Data Layer routes (strictly scoped by req.user.id)
+app.get('/api/data/bootstrap', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const bundle = await getUserBundle(user.id);
+    res.json({ user, ...bundle });
+  } catch (err) {
+    handleDbError(res, err, 'Bootstrap error');
+  }
+});
+
+app.put('/api/data/preferences', requireAuth, async (req: AuthedRequest, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    const user = req.user!;
+    const body = req.body ?? {};
+    const track = ALLOWED_TRACKS.has(String(body.track)) ? String(body.track) : 'behavioral';
+    const level = ALLOWED_LEVELS.has(String(body.level)) ? String(body.level) : 'mid';
+    const role = sanitizeText(body.role, 80) || 'Software Engineer';
+    const voiceName = ALLOWED_VOICES.has(String(body.voiceName))
+      ? String(body.voiceName)
+      : 'Zephyr';
+    await saveUserPreferences(user.id, { track, level, role, voiceName });
+    res.json({ ok: true });
+  } catch (err) {
+    handleDbError(res, err, 'Save preferences error');
+  }
+});
+
+app.post('/api/data/sessions', requireAuth, async (req: AuthedRequest, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    const user = req.user!;
+    const session = req.body?.session;
+    if (!session || typeof session !== 'object' || !session.report || !session.question) {
+      res.status(400).json({ error: 'Valid interview session payload is required.' });
+      return;
+    }
+    const id = normalizeRecordId(session.id, 'session');
+    const createdAt = normalizeIsoDate(session.createdAt);
+    const ok = await upsertInterviewSession(user.id, id, createdAt, {
+      ...session,
+      id,
+      createdAt,
+    });
+    if (!ok) {
+      res.status(403).json({ error: 'Cannot overwrite another user session.' });
+      return;
+    }
+    res.json({ ok: true, id });
+  } catch (err) {
+    handleDbError(res, err, 'Save session error');
+  }
+});
+
+app.delete('/api/data/sessions/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    const user = req.user!;
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ error: 'Session ID is required.' });
+      return;
+    }
+    const deleted = await deleteInterviewSession(user.id, id);
+    res.json({ ok: true, deleted });
+  } catch (err) {
+    handleDbError(res, err, 'Delete session error');
+  }
+});
+
+app.post('/api/data/custom-questions', requireAuth, async (req: AuthedRequest, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    const user = req.user!;
+    const question = req.body?.question;
+    if (!question || typeof question !== 'object' || typeof question.prompt !== 'string') {
+      res.status(400).json({ error: 'Valid custom question payload is required.' });
+      return;
+    }
+    const id = normalizeRecordId(question.id, 'custom');
+    const createdAt = new Date().toISOString();
+    const ok = await upsertCustomQuestion(user.id, id, createdAt, { ...question, id });
+    if (!ok) {
+      res.status(403).json({ error: 'Cannot overwrite another user question.' });
+      return;
+    }
+    res.json({ ok: true, id });
+  } catch (err) {
+    handleDbError(res, err, 'Save custom question error');
+  }
+});
+
+app.post('/api/data/tailored-preps', requireAuth, async (req: AuthedRequest, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    const user = req.user!;
+    const prep = req.body?.prep;
+    if (!prep || typeof prep !== 'object' || !Array.isArray(prep.questions)) {
+      res.status(400).json({ error: 'Valid tailored prep deck payload is required.' });
+      return;
+    }
+    const id = normalizeRecordId(prep.id, 'prep');
+    const createdAt = normalizeIsoDate(prep.createdAt);
+    const ok = await upsertTailoredPrep(user.id, id, createdAt, { ...prep, id, createdAt });
+    if (!ok) {
+      res.status(403).json({ error: 'Cannot overwrite another user prep deck.' });
+      return;
+    }
+    res.json({ ok: true, id });
+  } catch (err) {
+    handleDbError(res, err, 'Save tailored prep error');
+  }
+});
+
+app.delete('/api/data/tailored-preps/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    const user = req.user!;
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ error: 'Prep deck ID is required.' });
+      return;
+    }
+    const deleted = await deleteTailoredPrep(user.id, id);
+    res.json({ ok: true, deleted });
+  } catch (err) {
+    handleDbError(res, err, 'Delete tailored prep error');
+  }
+});
+
+app.post('/api/data/import', requireAuth, async (req: AuthedRequest, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    const user = req.user!;
+    const sessions = Array.isArray(req.body?.sessions) ? req.body.sessions.slice(0, 50) : [];
+    const customQuestions = Array.isArray(req.body?.customQuestions)
+      ? req.body.customQuestions.slice(0, 40)
+      : [];
+    const tailoredPreps = Array.isArray(req.body?.tailoredPreps)
+      ? req.body.tailoredPreps.slice(0, 15)
+      : [];
+
+    for (const item of sessions) {
+      if (item && typeof item === 'object' && item.report && item.question) {
+        const id = normalizeRecordId(item.id, 'session');
+        const createdAt = normalizeIsoDate(item.createdAt);
+        await upsertInterviewSession(user.id, id, createdAt, { ...item, id, createdAt });
+      }
+    }
+    for (const item of customQuestions) {
+      if (item && typeof item === 'object' && typeof item.prompt === 'string') {
+        const id = normalizeRecordId(item.id, 'custom');
+        await upsertCustomQuestion(user.id, id, new Date().toISOString(), { ...item, id });
+      }
+    }
+    for (const item of tailoredPreps) {
+      if (item && typeof item === 'object' && Array.isArray(item.questions)) {
+        const id = normalizeRecordId(item.id, 'prep');
+        const createdAt = normalizeIsoDate(item.createdAt);
+        await upsertTailoredPrep(user.id, id, createdAt, { ...item, id, createdAt });
+      }
+    }
+
+    const bundle = await getUserBundle(user.id);
+    res.json({ user, ...bundle });
+  } catch (err) {
+    handleDbError(res, err, 'Import error');
+  }
+});
+
 // Return JSON 404 for unknown API paths rather than SPA HTML
 app.use('/api', (_req: Request, res: Response) => {
   res.status(404).json({ error: 'API route not found.' });
@@ -1225,7 +1700,11 @@ async function start() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Cadence server listening on http://localhost:${PORT} (BYOK mode)`);
+    const dbStatus = isMongoConfigured() ? 'MongoDB Atlas configured' : 'MONGODB_URI pending';
+    const googleStatus = getGoogleClientId() ? 'Google OAuth ready' : 'GOOGLE_CLIENT_ID pending';
+    console.log(
+      `Cadence API server listening on http://localhost:${PORT} (BYOK · ${dbStatus} · ${googleStatus})`
+    );
   });
 }
 

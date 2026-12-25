@@ -16,8 +16,10 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { AccountModal } from './components/AccountModal';
 import { ApiKeyGate } from './components/ApiKeyGate';
 import { ApiKeyModal } from './components/ApiKeyModal';
+import { AuthGate } from './components/AuthGate';
 import { CadenceVisualizer } from './components/CadenceVisualizer';
 import { FeedbackReportView } from './components/FeedbackReportView';
 import { HistoryView } from './components/HistoryView';
@@ -45,6 +47,21 @@ import {
   computeSessionMetrics,
   formatDuration,
 } from './lib/pacing';
+import {
+  deleteSessionFromServer,
+  deleteTailoredPrepFromServer,
+  fetchAuthConfig,
+  fetchCurrentUser,
+  importLegacyDataToServer,
+  saveCustomQuestionToServer,
+  savePreferencesToServer,
+  saveSessionToServer,
+  saveTailoredPrepToServer,
+  type AuthConfig,
+  type WorkspaceBundle,
+  type WorkspaceUser,
+} from './lib/backendApi';
+import { apiUrl, wsUrl } from './lib/config';
 import {
   loadCustomQuestions,
   loadSavedSessions,
@@ -74,15 +91,20 @@ export default function App() {
     loadStoredApiKey()
   );
   const [keyModalOpen, setKeyModalOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [workspaceUser, setWorkspaceUser] = useState<WorkspaceUser | null>(null);
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
+  const [authConfigError, setAuthConfigError] = useState<string | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [legacyImportAvailable, setLegacyImportAvailable] = useState(false);
+  const [importingLegacy, setImportingLegacy] = useState(false);
+  const hydratedRef = useRef(false);
+  const prefSaveTimerRef = useRef<number | null>(null);
 
   const [view, setView] = useState<AppView>('practice');
-  const [customQuestions, setCustomQuestions] = useState<InterviewQuestion[]>(() =>
-    loadCustomQuestions()
-  );
-  const [tailoredPreps, setTailoredPreps] = useState<TailoredPrepSession[]>(() =>
-    loadTailoredPreps()
-  );
-  const [sessions, setSessions] = useState<SavedSession[]>(() => loadSavedSessions());
+  const [customQuestions, setCustomQuestions] = useState<InterviewQuestion[]>([]);
+  const [tailoredPreps, setTailoredPreps] = useState<TailoredPrepSession[]>([]);
+  const [sessions, setSessions] = useState<SavedSession[]>([]);
   const [activeReport, setActiveReport] = useState<SavedSession | null>(null);
 
   const allQuestions = useMemo(
@@ -214,6 +236,116 @@ export default function App() {
     };
   }, [teardownMedia]);
 
+  const applyWorkspaceBundle = useCallback((bundle: WorkspaceBundle) => {
+    setWorkspaceUser(bundle.user);
+    setSessions(bundle.sessions);
+    setCustomQuestions(bundle.customQuestions);
+    setTailoredPreps(bundle.tailoredPreps);
+    if (bundle.preferences) {
+      setTrack(bundle.preferences.track);
+      setLevel(bundle.preferences.level);
+      setRole(bundle.preferences.role);
+      setVoiceName(bundle.preferences.voiceName);
+    }
+
+    const cloudEmpty =
+      bundle.sessions.length === 0 &&
+      bundle.customQuestions.length === 0 &&
+      bundle.tailoredPreps.length === 0;
+    if (cloudEmpty) {
+      const hasLegacy =
+        loadSavedSessions().length > 0 ||
+        loadCustomQuestions().length > 0 ||
+        loadTailoredPreps().length > 0;
+      setLegacyImportAvailable(hasLegacy);
+    } else {
+      setLegacyImportAvailable(false);
+    }
+    hydratedRef.current = true;
+  }, []);
+
+  const checkAuthAndLoad = useCallback(async () => {
+    setAuthChecking(true);
+    setAuthConfigError(null);
+    try {
+      const cfg = await fetchAuthConfig();
+      setAuthConfig(cfg);
+      if (!cfg.dbConfigured) {
+        setWorkspaceUser(null);
+        hydratedRef.current = false;
+        return;
+      }
+      try {
+        const bundle = await fetchCurrentUser();
+        applyWorkspaceBundle(bundle);
+      } catch {
+        setWorkspaceUser(null);
+        hydratedRef.current = false;
+      }
+    } catch (err) {
+      setAuthConfigError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach the Cadence API server. Check VITE_API_BASE_URL and server status.'
+      );
+      setWorkspaceUser(null);
+      hydratedRef.current = false;
+    } finally {
+      setAuthChecking(false);
+    }
+  }, [applyWorkspaceBundle]);
+
+  useEffect(() => {
+    checkAuthAndLoad();
+  }, [checkAuthAndLoad]);
+
+  const handleImportLegacyData = useCallback(async () => {
+    setImportingLegacy(true);
+    setErrorMessage(null);
+    try {
+      const migrated = await importLegacyDataToServer({
+        sessions: loadSavedSessions(),
+        customQuestions: loadCustomQuestions(),
+        tailoredPreps: loadTailoredPreps(),
+      });
+      applyWorkspaceBundle(migrated);
+      setLegacyImportAvailable(false);
+      persistSessions([]);
+      persistCustomQuestions([]);
+      persistTailoredPreps([]);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to import previous local sessions.'
+      );
+    } finally {
+      setImportingLegacy(false);
+    }
+  }, [applyWorkspaceBundle]);
+
+  // Debounce-persist studio configuration defaults to MongoDB Atlas
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    if (prefSaveTimerRef.current !== null) {
+      window.clearTimeout(prefSaveTimerRef.current);
+    }
+    prefSaveTimerRef.current = window.setTimeout(() => {
+      savePreferencesToServer({
+        track,
+        level,
+        role: role.trim() || 'Software Engineer',
+        voiceName,
+      }).catch(() => {
+        // Silently ignore transient preference sync failures
+      });
+    }, 450);
+
+    return () => {
+      if (prefSaveTimerRef.current !== null) {
+        window.clearTimeout(prefSaveTimerRef.current);
+      }
+    };
+  }, [level, role, track, voiceName]);
+
   // Live session timer
   useEffect(() => {
     if (!isLive) return;
@@ -286,8 +418,7 @@ export default function App() {
     }
     if (micOk) setMicAvailable(true);
 
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${protocol}://${window.location.host}/live`);
+    const ws = new WebSocket(wsUrl('/live'));
     wsRef.current = ws;
 
     ws.onopen = () => {
@@ -436,7 +567,7 @@ export default function App() {
     );
 
     try {
-      const response = await fetch('/api/evaluate', {
+      const response = await fetch(apiUrl('/api/evaluate'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -476,10 +607,13 @@ export default function App() {
         report: data.report,
       };
 
-      setSessions((prev) => {
-        const next = [saved, ...prev];
-        persistSessions(next);
-        return next;
+      setSessions((prev) => [saved, ...prev]);
+      saveSessionToServer(saved).catch((err) => {
+        setErrorMessage(
+          err instanceof Error
+            ? `Report ready, but failed to sync to database: ${err.message}`
+            : 'Report ready, but failed to sync to database.'
+        );
       });
       setActiveReport(saved);
       setConnectionState('idle');
@@ -599,10 +733,13 @@ export default function App() {
   };
 
   const handleAddCustomQuestion = (question: InterviewQuestion) => {
-    setCustomQuestions((prev) => {
-      const next = [question, ...prev];
-      persistCustomQuestions(next);
-      return next;
+    setCustomQuestions((prev) => [question, ...prev]);
+    saveCustomQuestionToServer(question).catch((err) => {
+      setErrorMessage(
+        err instanceof Error
+          ? `Unable to save custom question to cloud database: ${err.message}`
+          : 'Unable to save custom question to cloud database.'
+      );
     });
     setSelectedQuestion(question);
     setTrack(question.track);
@@ -610,10 +747,13 @@ export default function App() {
   };
 
   const handleDeleteSession = (id: string) => {
-    setSessions((prev) => {
-      const next = prev.filter((s) => s.id !== id);
-      persistSessions(next);
-      return next;
+    setSessions((prev) => prev.filter((s) => s.id !== id));
+    deleteSessionFromServer(id).catch((err) => {
+      setErrorMessage(
+        err instanceof Error
+          ? `Unable to remove session from database: ${err.message}`
+          : 'Unable to remove session from database.'
+      );
     });
     if (activeReport?.id === id) {
       setActiveReport(null);
@@ -710,6 +850,42 @@ export default function App() {
     setErrorMessage(null);
   };
 
+  const handleSignedOut = () => {
+    teardownMedia();
+    setWorkspaceUser(null);
+    setSessions([]);
+    setCustomQuestions([]);
+    setTailoredPreps([]);
+    setActiveReport(null);
+    setAccountModalOpen(false);
+    setLegacyImportAvailable(false);
+    hydratedRef.current = false;
+    setConnectionState('idle');
+    setErrorMessage(null);
+  };
+
+  if (authChecking) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F8FA] text-slate-600">
+        <div className="flex items-center gap-2.5 text-sm font-medium">
+          <Loader2 className="h-4 w-4 animate-spin text-blue-700" />
+          <span>Loading Cadence…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!workspaceUser) {
+    return (
+      <AuthGate
+        authConfig={authConfig}
+        configError={authConfigError}
+        onAuthenticated={(bundle) => applyWorkspaceBundle(bundle)}
+        onRetryConfig={checkAuthAndLoad}
+      />
+    );
+  }
+
   if (!storedKey?.key) {
     return <ApiKeyGate onKeyVerified={handleKeyConnected} />;
   }
@@ -730,7 +906,7 @@ export default function App() {
             Cadence
           </button>
 
-          <nav className="hidden items-center gap-7 text-sm font-medium md:flex" aria-label="Main navigation">
+          <nav className="hidden items-center gap-6 text-sm font-medium md:flex" aria-label="Main navigation">
             {(
               [
                 { id: 'practice', label: 'Practice' },
@@ -760,6 +936,13 @@ export default function App() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(true)}
+              className="relative py-5 text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0"
+            >
+              {workspaceUser.displayName.split(' ')[0] || 'Account'}
+            </button>
             <button
               type="button"
               onClick={() => setKeyModalOpen(true)}
@@ -825,6 +1008,13 @@ export default function App() {
               {item.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setAccountModalOpen(true)}
+            className="rounded-md px-3 py-1.5 text-slate-600 whitespace-nowrap shrink-0"
+          >
+            {workspaceUser.displayName.split(' ')[0] || 'Account'}
+          </button>
           <button
             type="button"
             onClick={() => setKeyModalOpen(true)}
@@ -1238,18 +1428,24 @@ export default function App() {
             apiKey={storedKey.key}
             preps={tailoredPreps}
             onPrepCreated={(prep) => {
-              setTailoredPreps((prev) => {
-                const next = [prep, ...prev];
-                persistTailoredPreps(next);
-                return next;
+              setTailoredPreps((prev) => [prep, ...prev]);
+              saveTailoredPrepToServer(prep).catch((err) => {
+                setErrorMessage(
+                  err instanceof Error
+                    ? `Unable to save prep deck to cloud database: ${err.message}`
+                    : 'Unable to save prep deck to cloud database.'
+                );
               });
               if (prep.roleTitle) setRole(prep.roleTitle);
             }}
             onDeletePrep={(id) => {
-              setTailoredPreps((prev) => {
-                const next = prev.filter((p) => p.id !== id);
-                persistTailoredPreps(next);
-                return next;
+              setTailoredPreps((prev) => prev.filter((p) => p.id !== id));
+              deleteTailoredPrepFromServer(id).catch((err) => {
+                setErrorMessage(
+                  err instanceof Error
+                    ? `Unable to delete prep deck from cloud database: ${err.message}`
+                    : 'Unable to delete prep deck from cloud database.'
+                );
               });
             }}
             onPracticeQuestion={(question) => {
@@ -1300,6 +1496,43 @@ export default function App() {
           onClose={() => setKeyModalOpen(false)}
           onUpdateKey={handleKeyConnected}
           onDisconnect={handleDisconnectKey}
+        />
+      )}
+
+      {legacyImportAvailable && (
+        <div className="fixed bottom-5 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 items-center justify-between gap-4 rounded-xl border border-blue-200 bg-white px-4 py-3 text-xs text-slate-700 shadow-lg">
+          <span>
+            We found previous practice data saved in this browser. Import it into your cloud account?
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setLegacyImportAvailable(false)}
+              className="rounded-md px-2.5 py-1.5 font-medium text-slate-500 hover:bg-slate-100"
+            >
+              Skip
+            </button>
+            <button
+              type="button"
+              disabled={importingLegacy}
+              onClick={handleImportLegacyData}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 font-semibold text-white hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap"
+            >
+              {importingLegacy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Import Data
+            </button>
+          </div>
+        </div>
+      )}
+
+      {accountModalOpen && (
+        <AccountModal
+          user={workspaceUser}
+          sessionCount={sessions.length}
+          prepCount={tailoredPreps.length}
+          customQuestionCount={customQuestions.length}
+          onClose={() => setAccountModalOpen(false)}
+          onSignedOut={handleSignedOut}
         />
       )}
     </div>

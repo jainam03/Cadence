@@ -1,5 +1,6 @@
-import { ArrowRight, Trash2 } from 'lucide-react';
+import { ArrowRight, FileDown, Trash2 } from 'lucide-react';
 import { TRACK_LABELS } from '../data/questions';
+import { downloadSessionPdf } from '../lib/pdfExport';
 import type { SavedSession } from '../types';
 
 interface HistoryViewProps {
@@ -78,7 +79,7 @@ export function HistoryView({
             Session History
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Stored locally in your browser so you can review growth across mock interviews.
+            Synced to your account in the cloud database so your history persists across devices and redeploys.
           </p>
         </div>
         <button
@@ -226,6 +227,15 @@ export function HistoryView({
                         className="text-xs font-medium text-blue-700 hover:text-blue-900"
                       >
                         View Report
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => downloadSessionPdf(session)}
+                        className="rounded p-1.5 text-slate-400 transition-colors hover:bg-blue-50 hover:text-blue-700"
+                        title="Download PDF summary"
+                        aria-label={`Download PDF report for ${session.question.title}`}
+                      >
+                        <FileDown className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"

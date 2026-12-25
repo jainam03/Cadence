@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { apiUrl } from '../lib/config';
 import { ArrowRight, Loader2, Mic, Search } from 'lucide-react';
 import { LEVEL_LABELS, STUDIO_IMAGES, TRACK_LABELS } from '../data/questions';
 import type { ExperienceLevel, InterviewQuestion, InterviewTrack } from '../types';
@@ -50,7 +51,7 @@ export function QuestionsView({
     setGenError(null);
     setGenerating(true);
     try {
-      const response = await fetch('/api/questions/generate', {
+      const response = await fetch(apiUrl('/api/questions/generate'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

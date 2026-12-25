@@ -7,10 +7,12 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  FileDown,
   MinusCircle,
 } from 'lucide-react';
 import { LEVEL_LABELS, TRACK_LABELS } from '../data/questions';
 import { formatDuration } from '../lib/pacing';
+import { downloadSessionPdf } from '../lib/pdfExport';
 import { exportSessionMarkdown } from '../lib/storage';
 import type { DimensionEvaluation, SavedSession } from '../types';
 
@@ -65,7 +67,11 @@ export function FeedbackReportView({
     }
   };
 
-  const handleDownload = () => {
+  const handleDownloadPdf = () => {
+    downloadSessionPdf(session);
+  };
+
+  const handleDownloadMarkdown = () => {
     const markdown = exportSessionMarkdown(session);
     const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -90,14 +96,22 @@ export function FeedbackReportView({
           <ArrowLeft className="h-4 w-4" />
           Back to Practice
         </button>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={handleDownload}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+            onClick={handleDownloadMarkdown}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0"
           >
             <Download className="h-4 w-4" />
-            Export Report
+            Markdown
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-900 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+          >
+            <FileDown className="h-4 w-4 text-blue-700" />
+            Export PDF
           </button>
           <button
             type="button"

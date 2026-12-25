@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { apiUrl } from '../lib/config';
 import {
   AlertTriangle,
   ArrowRight,
@@ -164,7 +165,7 @@ export function TailoredPrepView({
 
     setLoading(true);
     try {
-      const response = await fetch('/api/questions/from-documents', {
+      const response = await fetch(apiUrl('/api/questions/from-documents'), {
         method: 'POST',
         headers: {
           'x-gemini-api-key': apiKey,

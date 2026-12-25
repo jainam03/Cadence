@@ -59,7 +59,7 @@ export function ApiKeyGate({ onKeyVerified }: ApiKeyGateProps) {
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0"
           >
-            Get a Gemini API key
+            Step 2 of 2 · Get a Gemini API key
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
@@ -97,7 +97,7 @@ export function ApiKeyGate({ onKeyVerified }: ApiKeyGateProps) {
                 <span aria-hidden="true">·</span>
                 <span>Live WPM &amp; filler tracking</span>
                 <span aria-hidden="true">·</span>
-                <span>Local session history</span>
+                <span>Cloud-synced session history</span>
               </div>
             </div>
           </section>

@@ -1,3 +1,5 @@
+import { apiUrl } from './config';
+
 const KEY_STORAGE_NAME = 'cadence_gemini_api_key';
 
 export type StoredKeyState = {
@@ -57,7 +59,7 @@ export async function verifyGeminiApiKey(
   }
 
   try {
-    const response = await fetch('/api/verify-key', {
+    const response = await fetch(apiUrl('/api/verify-key'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
