@@ -23,6 +23,7 @@ import {
   verifySessionToken,
 } from './server/auth.ts';
 import {
+  closeMongo,
   createEmailUser,
   deleteInterviewSession,
   deleteTailoredPrep,
@@ -386,6 +387,12 @@ function normalizeIsoDate(raw: unknown): string {
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 
 app.use(
   cors({
@@ -1706,6 +1713,29 @@ async function start() {
       `Cadence API server listening on http://localhost:${PORT} (BYOK · ${dbStatus} · ${googleStatus})`
     );
   });
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}; shutting down Cadence gracefully…`);
+    clearInterval(heartbeatTimer);
+    wss.clients.forEach((client) => {
+      try {
+        client.close(1001, 'Server restarting');
+      } catch {
+        // Ignore close errors
+      }
+    });
+    server.close(async () => {
+      await closeMongo();
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
 }
 
 start().catch((err) => {

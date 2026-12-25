@@ -23,6 +23,7 @@ import { AuthGate } from './components/AuthGate';
 import { CadenceVisualizer } from './components/CadenceVisualizer';
 import { FeedbackReportView } from './components/FeedbackReportView';
 import { HistoryView } from './components/HistoryView';
+import { LegalPage } from './components/LegalPage';
 import { QuestionsView } from './components/QuestionsView';
 import { RubricView } from './components/RubricView';
 import { TailoredPrepView } from './components/TailoredPrepView';
@@ -87,6 +88,24 @@ function createId(prefix: string) {
 }
 
 export default function App() {
+  const [legalPath, setLegalPath] = useState<'privacy' | 'terms' | null>(() => {
+    const p = window.location.pathname.replace(/\/$/, '').toLowerCase();
+    if (p === '/privacy') return 'privacy';
+    if (p === '/terms') return 'terms';
+    return null;
+  });
+
+  useEffect(() => {
+    const onPopState = () => {
+      const p = window.location.pathname.replace(/\/$/, '').toLowerCase();
+      if (p === '/privacy') setLegalPath('privacy');
+      else if (p === '/terms') setLegalPath('terms');
+      else setLegalPath(null);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const [storedKey, setStoredKey] = useState<StoredKeyState | null>(() =>
     loadStoredApiKey()
   );
@@ -863,6 +882,18 @@ export default function App() {
     setConnectionState('idle');
     setErrorMessage(null);
   };
+
+  if (legalPath) {
+    return (
+      <LegalPage
+        page={legalPath}
+        onBack={() => {
+          window.history.pushState({}, '', '/');
+          setLegalPath(null);
+        }}
+      />
+    );
+  }
 
   if (authChecking) {
     return (

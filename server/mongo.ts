@@ -136,6 +136,18 @@ export async function pingMongo(): Promise<boolean> {
   }
 }
 
+export async function closeMongo(): Promise<void> {
+  if (!clientPromise) return;
+  try {
+    const client = await clientPromise;
+    await client.close();
+  } catch {
+    // Ignore close errors during shutdown
+  } finally {
+    clientPromise = null;
+  }
+}
+
 function toPublicUser(doc: UserDoc | null): DbUser | null {
   if (!doc) return null;
   return {

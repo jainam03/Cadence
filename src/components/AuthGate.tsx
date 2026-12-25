@@ -425,6 +425,16 @@ export function AuthGate({
                 Your Gemini API key is never saved in the cloud database—you’ll enter it privately inside your browser on the next step.
               </span>
             </div>
+
+            <div className="mt-4 flex items-center justify-center gap-4 text-[11px] text-slate-400">
+              <a href="/privacy" className="hover:text-slate-700 hover:underline">
+                Privacy Policy
+              </a>
+              <span aria-hidden="true">·</span>
+              <a href="/terms" className="hover:text-slate-700 hover:underline">
+                Terms of Service
+              </a>
+            </div>
           </section>
         </div>
       </main>
