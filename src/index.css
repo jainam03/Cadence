@@ -74,6 +74,27 @@ html.dark {
     font-variant-numeric: tabular-nums;
   }
 
+  a[href],
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled),
+  summary,
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="file"]:not(:disabled),
+  input[type="submit"]:not(:disabled),
+  input[type="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
   button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -91,15 +112,32 @@ html.dark {
 }
 
 .cadence-shell {
-  background-color: var(--bg);
+  background:
+    radial-gradient(ellipse 60rem 36rem at 12% 0%, rgba(200, 75, 49, 0.045), transparent 65%),
+    radial-gradient(ellipse 48rem 32rem at 92% 100%, rgba(31, 111, 84, 0.04), transparent 60%),
+    var(--bg);
   color: var(--ink);
 }
 
+html.dark .cadence-shell {
+  background:
+    radial-gradient(ellipse 60rem 36rem at 12% 0%, rgba(223, 98, 71, 0.075), transparent 65%),
+    radial-gradient(ellipse 48rem 32rem at 92% 100%, rgba(79, 179, 142, 0.055), transparent 60%),
+    var(--bg);
+}
+
 .cadence-header {
-  background-color: color-mix(in srgb, var(--bg) 92%, transparent);
-  border-bottom-color: var(--rule);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: color-mix(in srgb, var(--bg) 74%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--rule) 78%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, #FFFFFF 35%, transparent) inset;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+}
+
+html.dark .cadence-header {
+  background-color: rgba(17, 17, 16, 0.72);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
 }
 
 /* Simple architectural wordmark tile — single vermilion dot echoes a studio tally light */
@@ -169,14 +207,29 @@ html.dark {
 }
 
 .cadence-surface {
-  border: 1px solid var(--rule);
-  background-color: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--rule) 82%, transparent);
+  background-color: color-mix(in srgb, var(--surface) 76%, transparent);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.65) inset,
+    0 10px 30px -16px rgba(20, 20, 19, 0.12);
+}
+
+html.dark .cadence-surface {
+  border-color: rgba(255, 255, 255, 0.09);
+  background-color: rgba(26, 26, 24, 0.74);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06) inset,
+    0 14px 36px -18px rgba(0, 0, 0, 0.65);
 }
 
 .cadence-control {
-  border: 1px solid var(--rule-strong);
-  background-color: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--rule-strong) 85%, transparent);
+  background-color: color-mix(in srgb, var(--surface) 72%, transparent);
   color: var(--ink);
+  backdrop-filter: blur(10px) saturate(130%);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
@@ -188,10 +241,17 @@ html.dark {
 /* Broadcast booth stage — deliberate dark surface in both light & dark modes */
 .cadence-studio {
   position: relative;
-  border: 1px solid var(--booth-rule);
-  background-color: var(--booth);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background:
+    radial-gradient(ellipse 36rem 22rem at 88% 0%, rgba(223, 98, 71, 0.08), transparent 65%),
+    rgba(22, 22, 20, 0.92);
   color: #F3F1EC;
-  transition: border-color 220ms ease;
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.08) inset,
+    0 22px 48px -22px rgba(0, 0, 0, 0.45);
+  transition: border-color 220ms ease, box-shadow 220ms ease;
 }
 
 .cadence-studio[data-state="speaking"] {
@@ -204,8 +264,10 @@ html.dark {
 
 .cadence-studio-btn {
   border: 1px solid rgba(255, 255, 255, 0.16);
-  background-color: rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.08);
   color: #EAE7E0;
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 
@@ -216,9 +278,11 @@ html.dark {
 }
 
 .cadence-theme-toggle {
-  border: 1px solid var(--rule);
-  background-color: transparent;
+  border: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+  background-color: color-mix(in srgb, var(--surface) 55%, transparent);
   color: var(--ink-secondary);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
 

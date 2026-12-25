@@ -6,7 +6,9 @@ import {
   FileUp,
   HelpCircle,
   KeyRound,
+  Keyboard,
   Layers,
+  Undo2,
   Loader2,
   Mic,
   MicOff,
@@ -25,7 +27,9 @@ import { AuthGate } from './components/AuthGate';
 import { CadenceVisualizer } from './components/CadenceVisualizer';
 import { LandingPage } from './components/LandingPage';
 import { LegalPage } from './components/LegalPage';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { ThemeToggle } from './components/ThemeToggle';
+import { ToastBar, type ToastItem } from './components/ToastBar';
 import { TranscriptView } from './components/TranscriptView';
 
 const FeedbackReportView = lazy(() =>
@@ -84,6 +88,7 @@ import {
   type WorkspaceUser,
 } from './lib/backendApi';
 import { apiUrl, wsUrl } from './lib/config';
+import { useTheme } from './lib/theme';
 import {
   loadCustomQuestions,
   loadSavedSessions,
@@ -153,8 +158,47 @@ export default function App() {
   const [storedKey, setStoredKey] = useState<StoredKeyState | null>(() =>
     loadStoredApiKey()
   );
+  const { toggleTheme } = useTheme();
   const [keyModalOpen, setKeyModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [confirmCancelLoop, setConfirmCancelLoop] = useState(false);
+  const [questionHistory, setQuestionHistory] = useState<InterviewQuestion[]>([]);
+  const [toast, setToast] = useState<ToastItem | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const pendingDeletesRef = useRef<Map<string, number>>(new Map());
+
+  const showToast = useCallback((item: Omit<ToastItem, 'id'>, durationMs = 4200) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToast({ ...item, id });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((curr) => (curr?.id === id ? null : curr));
+      toastTimerRef.current = null;
+    }, durationMs);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
+  useEffect(() => {
+    const timers = pendingDeletesRef.current;
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
+    };
+  }, []);
   const [workspaceUser, setWorkspaceUser] = useState<WorkspaceUser | null>(null);
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
   const [authConfigError, setAuthConfigError] = useState<string | null>(null);
@@ -463,24 +507,79 @@ export default function App() {
     };
   }, [connectionState]);
 
-  // Keyboard shortcuts: M toggles mute during live voice sessions, Esc closes modals
+  // Error prevention: warn before leaving tab during an active live session or loop
+  useEffect(() => {
+    if (!isLive && !activeLoop) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [activeLoop, isLive]);
+
+  // Universal usability: full keyboard shortcuts + Escape reversal
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setKeyModalOpen(false);
         setAccountModalOpen(false);
+        setShortcutsOpen(false);
+        setConfirmCancelLoop(false);
         return;
       }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if ((e.key === 'm' || e.key === 'M') && isLive && !e.metaKey && !e.ctrlKey) {
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement | null)?.isContentEditable) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (e.key === '?') {
         e.preventDefault();
-        setIsMuted((prev) => !prev);
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
+      if (!workspaceUser || !storedKey?.key) return;
+      if (key === 'm' && isLive) {
+        e.preventDefault();
+        setIsMuted((prev) => {
+          const next = !prev;
+          showToast({ message: next ? 'Microphone muted' : 'Microphone unmuted', tone: 'info' }, 2200);
+          return next;
+        });
+      } else if (key === 't') {
+        e.preventDefault();
+        toggleTheme();
+      } else if (key === 'k') {
+        e.preventDefault();
+        setKeyModalOpen(true);
+      } else if (key === 'c' && view === 'practice' && !activeReport) {
+        e.preventDefault();
+        setShowCues((prev) => !prev);
+      } else if (key === 's' && view === 'practice' && !isLive && !activeReport && connectionState !== 'evaluating') {
+        e.preventDefault();
+        document.getElementById('cadence-shuffle-btn')?.click();
+      } else if (key === '1') {
+        e.preventDefault();
+        setActiveReport(null);
+        setView('practice');
+      } else if (key === '2') {
+        e.preventDefault();
+        setView('tailored');
+      } else if (key === '3') {
+        e.preventDefault();
+        setView('questions');
+      } else if (key === '4') {
+        e.preventDefault();
+        setView('history');
+      } else if (key === '5') {
+        e.preventDefault();
+        setView('rubric');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isLive]);
+  }, [activeReport, connectionState, isLive, showToast, storedKey?.key, toggleTheme, view, workspaceUser]);
 
   const ensureFullSession = useCallback(async (session: SavedSession): Promise<SavedSession> => {
     if (!session.isSummaryOnly) return session;
@@ -1068,12 +1167,14 @@ export default function App() {
         text: 'Could you give me one short, directional hint on what to focus on next without giving away the answer?',
       })
     );
+    showToast({ message: 'Hint requested', detail: 'Listening for the coach response…', tone: 'info' }, 2600);
   };
 
   const handleInterruptCoach = () => {
     playerRef.current?.interrupt();
     flushInterviewer();
     setConnectionState('listening');
+    showToast({ message: 'Coach paused — go ahead and speak', tone: 'info' }, 2400);
   };
 
   const pickNextQuestion = (preferredTrack?: InterviewTrack) => {
@@ -1085,9 +1186,28 @@ export default function App() {
     const next = list[Math.floor(Math.random() * list.length)];
     if (!next) return;
 
+    const previous = selectedQuestion;
+    setQuestionHistory((prev) => [previous, ...prev].slice(0, 8));
     setSelectedQuestion(next);
     setTrack(next.track);
     setLevel(next.level);
+    if (!isLive) {
+      showToast(
+        {
+          message: `Loaded: ${next.title}`,
+          detail: `${TRACK_LABELS[next.track]} · ${LEVEL_LABELS[next.level]}`,
+          tone: 'info',
+          actionLabel: 'Undo',
+          onAction: () => {
+            setSelectedQuestion(previous);
+            setTrack(previous.track);
+            setLevel(previous.level);
+            setQuestionHistory((h) => h.slice(1));
+          },
+        },
+        4800
+      );
+    }
 
     if (isLive && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       flushInterviewer();
@@ -1151,34 +1271,89 @@ export default function App() {
     setSelectedQuestion(question);
     setTrack(question.track);
     setLevel(question.level);
+    showToast({
+      message: 'Custom question saved',
+      detail: `${question.title} is ready in Practice`,
+      tone: 'success',
+    });
   };
 
   const handleDeleteSession = (id: string) => {
+    const target = sessions.find((s) => s.id === id);
+    if (!target) return;
     setSessions((prev) => prev.filter((s) => s.id !== id));
-    deleteSessionFromServer(id).catch((err) => {
-      setErrorMessage(
-        err instanceof Error
-          ? `Unable to remove session from database: ${err.message}`
-          : 'Unable to remove session from database.'
-      );
-    });
-    if (activeReport?.id === id) {
-      setActiveReport(null);
-    }
+    if (activeReport?.id === id) setActiveReport(null);
+
+    const key = `session:${id}`;
+    const timer = window.setTimeout(() => {
+      pendingDeletesRef.current.delete(key);
+      deleteSessionFromServer(id).catch((err) => {
+        setSessions((prev) => (prev.some((s) => s.id === target.id) ? prev : [target, ...prev]));
+        setErrorMessage(
+          err instanceof Error
+            ? `Unable to remove session from database: ${err.message}`
+            : 'Unable to remove session from database.'
+        );
+      });
+    }, 7000);
+    pendingDeletesRef.current.set(key, timer);
+
+    showToast(
+      {
+        message: 'Session removed',
+        detail: target.question.title,
+        tone: 'warn',
+        actionLabel: 'Undo',
+        onAction: () => {
+          const t = pendingDeletesRef.current.get(key);
+          if (t !== undefined) {
+            window.clearTimeout(t);
+            pendingDeletesRef.current.delete(key);
+          }
+          setSessions((prev) => (prev.some((s) => s.id === target.id) ? prev : [target, ...prev]));
+        },
+      },
+      7000
+    );
   };
 
   const handleDeleteLoop = (id: string) => {
+    const target = loops.find((l) => l.id === id);
+    if (!target) return;
     setLoops((prev) => prev.filter((l) => l.id !== id));
-    deleteLoopFromServer(id).catch((err) => {
-      setErrorMessage(
-        err instanceof Error
-          ? `Unable to remove loop from database: ${err.message}`
-          : 'Unable to remove loop from database.'
-      );
-    });
-    if (activeLoopSummary?.id === id) {
-      setActiveLoopSummary(null);
-    }
+    if (activeLoopSummary?.id === id) setActiveLoopSummary(null);
+
+    const key = `loop:${id}`;
+    const timer = window.setTimeout(() => {
+      pendingDeletesRef.current.delete(key);
+      deleteLoopFromServer(id).catch((err) => {
+        setLoops((prev) => (prev.some((l) => l.id === target.id) ? prev : [target, ...prev]));
+        setErrorMessage(
+          err instanceof Error
+            ? `Unable to remove loop from database: ${err.message}`
+            : 'Unable to remove loop from database.'
+        );
+      });
+    }, 7000);
+    pendingDeletesRef.current.set(key, timer);
+
+    showToast(
+      {
+        message: 'Mock loop removed',
+        detail: target.title,
+        tone: 'warn',
+        actionLabel: 'Undo',
+        onAction: () => {
+          const t = pendingDeletesRef.current.get(key);
+          if (t !== undefined) {
+            window.clearTimeout(t);
+            pendingDeletesRef.current.delete(key);
+          }
+          setLoops((prev) => (prev.some((l) => l.id === target.id) ? prev : [target, ...prev]));
+        },
+      },
+      7000
+    );
   };
 
   // Compute live pacing telemetry from actual transcript + active speaking time
@@ -1266,6 +1441,11 @@ export default function App() {
     saveStoredApiKey(key, remember);
     setStoredKey({ key, remember });
     setErrorMessage(null);
+    showToast({
+      message: 'Gemini API key connected',
+      detail: remember ? 'Saved in this browser' : 'Active for this tab only',
+      tone: 'success',
+    });
   };
 
   const handleDisconnectKey = () => {
@@ -1275,6 +1455,7 @@ export default function App() {
     setKeyModalOpen(false);
     setConnectionState('idle');
     setErrorMessage(null);
+    showToast({ message: 'API key disconnected', tone: 'info' });
   };
 
   const handleSignedOut = () => {
@@ -1357,8 +1538,13 @@ export default function App() {
   }
 
   return (
-    <div className="cadence-shell min-h-screen text-[#171A21]">
-      {/* Strictly 3-zone Top Bar Contract */}
+    <div className="cadence-shell min-h-screen">
+      <a
+        href="#cadence-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-[#141413] focus:px-4 focus:py-2 focus:text-xs focus:font-medium focus:text-white"
+      >
+        Skip to main content
+      </a>
       <header className="cadence-header sticky top-0 z-30 border-b">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-6">
           <button
@@ -1404,6 +1590,15 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              title="Keyboard shortcuts (?)"
+              aria-label="Open keyboard shortcuts"
+              className="cadence-theme-toggle hidden h-9 w-9 items-center justify-center rounded-md md:inline-flex shrink-0"
+            >
+              <Keyboard className="h-3.5 w-3.5" />
+            </button>
             <ThemeToggle compact />
             <button
               type="button"
@@ -1503,7 +1698,7 @@ export default function App() {
         </nav>
       </header>
 
-      <main className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6 lg:px-8">
+      <main id="cadence-main" className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6 lg:px-8">
         <Suspense
           fallback={
             <div className="mx-auto max-w-6xl space-y-4 py-10">
@@ -1617,19 +1812,52 @@ export default function App() {
                     </>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    teardownMedia();
-                    loopEvalPromisesRef.current = [];
-                    setActiveLoop(null);
-                    activeLoopRef.current = null;
-                    setConnectionState('idle');
-                  }}
-                  className="font-medium text-blue-800 hover:underline whitespace-nowrap"
-                >
-                  Cancel Loop
-                </button>
+                {confirmCancelLoop ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-slate-800">Discard loop?</span>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelLoop(false)}
+                      className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      Keep going
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        teardownMedia();
+                        loopEvalPromisesRef.current = [];
+                        setActiveLoop(null);
+                        activeLoopRef.current = null;
+                        setConfirmCancelLoop(false);
+                        setConnectionState('idle');
+                        showToast({ message: 'Mock loop cancelled', tone: 'info' });
+                      }}
+                      className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white hover:bg-red-800"
+                    >
+                      Discard
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeLoop.roundSessions.length > 0 || activeLoop.pendingCount > 0 || isLive) {
+                        setConfirmCancelLoop(true);
+                      } else {
+                        teardownMedia();
+                        loopEvalPromisesRef.current = [];
+                        setActiveLoop(null);
+                        activeLoopRef.current = null;
+                        setConnectionState('idle');
+                        showToast({ message: 'Mock loop cancelled', tone: 'info' });
+                      }
+                    }}
+                    className="font-medium text-blue-800 hover:underline whitespace-nowrap"
+                  >
+                    Cancel Loop
+                  </button>
+                )}
               </div>
             )}
 
@@ -1767,14 +1995,39 @@ export default function App() {
                   </select>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => pickNextQuestion(track)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0"
-                >
-                  <Shuffle className="h-3.5 w-3.5" />
-                  Shuffle Question
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {questionHistory.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const [prev, ...rest] = questionHistory;
+                        if (!prev) return;
+                        setQuestionHistory(rest);
+                        setSelectedQuestion(prev);
+                        setTrack(prev.track);
+                        setLevel(prev.level);
+                      }}
+                      title="Return to previous question"
+                      className="cadence-secondary inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium whitespace-nowrap"
+                    >
+                      <Undo2 className="h-3.5 w-3.5" />
+                      Previous
+                    </button>
+                  )}
+                  <button
+                    id="cadence-shuffle-btn"
+                    type="button"
+                    onClick={() => pickNextQuestion(track)}
+                    title="Shuffle to another question (S)"
+                    className="cadence-secondary inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium whitespace-nowrap"
+                  >
+                    <Shuffle className="h-3.5 w-3.5" />
+                    Shuffle
+                    <kbd className="hidden rounded border border-slate-300 px-1 py-0.5 font-mono text-[10px] text-slate-500 sm:inline">
+                      S
+                    </kbd>
+                  </button>
+                </div>
               </section>
             )}
 
@@ -1809,10 +2062,33 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 font-mono text-xs text-slate-400 tabular-nums">
-                      <span>{formatDuration(elapsedSeconds)}</span>
-                      <span aria-hidden="true">/</span>
-                      <span>{formatDuration(selectedQuestion.targetSeconds)} target</span>
+                    <div className="flex flex-col items-end gap-1.5">
+                      <div className="flex items-center gap-2 font-mono text-xs text-[#C5C2B9] tabular-nums">
+                        <span>{formatDuration(elapsedSeconds)}</span>
+                        <span aria-hidden="true" className="text-[#6B6860]">/</span>
+                        <span className="text-[#8F8C83]">{formatDuration(selectedQuestion.targetSeconds)} target</span>
+                      </div>
+                      <div
+                        className="h-1 w-32 overflow-hidden rounded-full bg-white/10"
+                        role="progressbar"
+                        aria-label="Elapsed answer time versus target"
+                        aria-valuenow={Math.min(elapsedSeconds, selectedQuestion.targetSeconds)}
+                        aria-valuemin={0}
+                        aria-valuemax={selectedQuestion.targetSeconds}
+                      >
+                        <div
+                          className="h-full transition-all duration-300"
+                          style={{
+                            width: `${Math.min(100, (elapsedSeconds / Math.max(1, selectedQuestion.targetSeconds)) * 100)}%`,
+                            backgroundColor:
+                              elapsedSeconds > selectedQuestion.targetSeconds
+                                ? '#DF6247'
+                                : elapsedSeconds >= selectedQuestion.targetSeconds * 0.85
+                                  ? '#E2B354'
+                                  : '#4FB38E',
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -2087,16 +2363,46 @@ export default function App() {
                 );
               });
               if (prep.roleTitle) setRole(prep.roleTitle);
+              showToast({
+                message: 'Prep deck saved',
+                detail: `${prep.questions.length} tailored questions ready`,
+                tone: 'success',
+              });
             }}
             onDeletePrep={(id) => {
+              const target = tailoredPreps.find((p) => p.id === id);
+              if (!target) return;
               setTailoredPreps((prev) => prev.filter((p) => p.id !== id));
-              deleteTailoredPrepFromServer(id).catch((err) => {
-                setErrorMessage(
-                  err instanceof Error
-                    ? `Unable to delete prep deck from cloud database: ${err.message}`
-                    : 'Unable to delete prep deck from cloud database.'
-                );
-              });
+              const key = `prep:${id}`;
+              const timer = window.setTimeout(() => {
+                pendingDeletesRef.current.delete(key);
+                deleteTailoredPrepFromServer(id).catch((err) => {
+                  setTailoredPreps((prev) => (prev.some((p) => p.id === target.id) ? prev : [target, ...prev]));
+                  setErrorMessage(
+                    err instanceof Error
+                      ? `Unable to delete prep deck from cloud database: ${err.message}`
+                      : 'Unable to delete prep deck from cloud database.'
+                  );
+                });
+              }, 7000);
+              pendingDeletesRef.current.set(key, timer);
+              showToast(
+                {
+                  message: 'Prep deck removed',
+                  detail: target.roleTitle || 'Tailored deck',
+                  tone: 'warn',
+                  actionLabel: 'Undo',
+                  onAction: () => {
+                    const t = pendingDeletesRef.current.get(key);
+                    if (t !== undefined) {
+                      window.clearTimeout(t);
+                      pendingDeletesRef.current.delete(key);
+                    }
+                    setTailoredPreps((prev) => (prev.some((p) => p.id === target.id) ? prev : [target, ...prev]));
+                  },
+                },
+                7000
+              );
             }}
             onPracticeQuestion={(question) => {
               handleSelectQuestion(question);
@@ -2205,6 +2511,10 @@ export default function App() {
           onSignedOut={handleSignedOut}
         />
       )}
+
+      {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
+
+      <ToastBar toast={toast} onDismiss={dismissToast} />
     </div>
   );
 }
