@@ -24,18 +24,20 @@ function resampleFloat32(
 }
 
 export function float32ToPcm16Base64(samples: Float32Array): string {
-  const buffer = new ArrayBuffer(samples.length * 2);
-  const view = new DataView(buffer);
+  const bytes = new Uint8Array(samples.length * 2);
+  const view = new DataView(bytes.buffer);
   for (let i = 0; i < samples.length; i++) {
-    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    const s = samples[i];
+    const clamped = s > 1 ? 1 : s < -1 ? -1 : s;
     view.setInt16(i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
   }
-  const bytes = new Uint8Array(buffer);
   let binary = '';
-  const chunkSize = 0x8000;
+  const chunkSize = 0x2000;
   for (let i = 0; i < bytes.length; i += chunkSize) {
-    const sub = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
-    binary += String.fromCharCode(...sub);
+    const end = Math.min(i + chunkSize, bytes.length);
+    for (let j = i; j < end; j++) {
+      binary += String.fromCharCode(bytes[j]);
+    }
   }
   return btoa(binary);
 }
@@ -55,6 +57,35 @@ export function pcm16Base64ToFloat32(base64: string): Float32Array {
   }
   return float32;
 }
+
+const WORKLET_CODE = `
+class CadencePcmProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this._buffer = new Float32Array(1024);
+    this._offset = 0;
+  }
+  process(inputs) {
+    const input = inputs[0];
+    if (!input || !input[0]) return true;
+    const channel = input[0];
+    let i = 0;
+    while (i < channel.length) {
+      const copy = Math.min(channel.length - i, this._buffer.length - this._offset);
+      this._buffer.set(channel.subarray(i, i + copy), this._offset);
+      this._offset += copy;
+      i += copy;
+      if (this._offset >= this._buffer.length) {
+        const chunk = this._buffer.slice();
+        this.port.postMessage(chunk, [chunk.buffer]);
+        this._offset = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('cadence-pcm-processor', CadencePcmProcessor);
+`;
 
 export class PcmPlayer {
   private ctx: AudioContext | null = null;
@@ -181,37 +212,76 @@ export async function startMicCapture(options: {
   const analyser = audioCtx.createAnalyser();
   analyser.fftSize = 128;
   analyser.smoothingTimeConstant = 0.72;
+  source.connect(analyser);
 
-  const processor = audioCtx.createScriptProcessor(4096, 1, 1);
-  // Route through a zero-gain sink so onaudioprocess fires without local speaker feedback
   const silentGain = audioCtx.createGain();
   silentGain.gain.value = 0;
-
-  source.connect(analyser);
-  source.connect(processor);
-  processor.connect(silentGain);
   silentGain.connect(audioCtx.destination);
 
   let latestRms = 0;
   let stopped = false;
 
-  processor.onaudioprocess = (event: AudioProcessingEvent) => {
+  const emitChunk = (raw: Float32Array) => {
     if (stopped) return;
     if (options.isMuted()) {
       latestRms = 0;
       return;
     }
-    const raw = event.inputBuffer.getChannelData(0);
     let sumSq = 0;
     for (let i = 0; i < raw.length; i++) {
       sumSq += raw[i] * raw[i];
     }
     latestRms = Math.sqrt(sumSq / raw.length);
-
     const resampled = resampleFloat32(raw, audioCtx.sampleRate, TARGET_INPUT_RATE);
-    const base64 = float32ToPcm16Base64(resampled);
-    options.onChunk(base64, latestRms);
+    options.onChunk(float32ToPcm16Base64(resampled), latestRms);
   };
+
+  let teardownNode: (() => void) | null = null;
+
+  // Prefer off-main-thread AudioWorklet (~64ms chunks, zero UI stutter); fall back gracefully if unavailable
+  if (typeof AudioWorkletNode !== 'undefined' && audioCtx.audioWorklet) {
+    let blobUrl: string | null = null;
+    try {
+      const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
+      blobUrl = URL.createObjectURL(blob);
+      await audioCtx.audioWorklet.addModule(blobUrl);
+      const workletNode = new AudioWorkletNode(audioCtx, 'cadence-pcm-processor');
+      workletNode.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        emitChunk(event.data);
+      };
+      source.connect(workletNode);
+      workletNode.connect(silentGain);
+      teardownNode = () => {
+        workletNode.port.onmessage = null;
+        try {
+          workletNode.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+      };
+    } catch {
+      teardownNode = null;
+    } finally {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    }
+  }
+
+  if (!teardownNode) {
+    const processor = audioCtx.createScriptProcessor(2048, 1, 1);
+    source.connect(processor);
+    processor.connect(silentGain);
+    processor.onaudioprocess = (event: AudioProcessingEvent) => {
+      emitChunk(event.inputBuffer.getChannelData(0));
+    };
+    teardownNode = () => {
+      processor.onaudioprocess = null;
+      try {
+        processor.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+    };
+  }
 
   return {
     getFrequencyLevels: (binCount = 32) => {
@@ -227,9 +297,8 @@ export async function startMicCapture(options: {
     getLevel: () => (stopped || options.isMuted() ? 0 : latestRms),
     stop: () => {
       stopped = true;
-      processor.onaudioprocess = null;
+      teardownNode?.();
       try {
-        processor.disconnect();
         source.disconnect();
         analyser.disconnect();
         silentGain.disconnect();

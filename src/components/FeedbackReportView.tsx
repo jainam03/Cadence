@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { LEVEL_LABELS, TRACK_LABELS } from '../data/questions';
 import { formatDuration } from '../lib/pacing';
-import { downloadSessionPdf } from '../lib/pdfExport';
 import { exportSessionMarkdown } from '../lib/storage';
 import type { DimensionEvaluation, SavedSession } from '../types';
 
@@ -67,7 +66,8 @@ export function FeedbackReportView({
     }
   };
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
+    const { downloadSessionPdf } = await import('../lib/pdfExport');
     downloadSessionPdf(session);
   };
 

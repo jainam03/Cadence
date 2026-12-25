@@ -1,5 +1,6 @@
 import type {
   ExperienceLevel,
+  InterviewLoop,
   InterviewQuestion,
   InterviewTrack,
   SavedSession,
@@ -33,6 +34,7 @@ export interface WorkspaceBundle {
   sessions: SavedSession[];
   customQuestions: InterviewQuestion[];
   tailoredPreps: TailoredPrepSession[];
+  loops?: InterviewLoop[];
   sessionToken?: string;
 }
 
@@ -170,8 +172,27 @@ export function saveSessionToServer(session: SavedSession): Promise<{ ok: boolea
   });
 }
 
+export function fetchSessionDetail(id: string): Promise<{ session: SavedSession }> {
+  return requestJson<{ session: SavedSession }>(
+    `/api/data/sessions/${encodeURIComponent(id)}`
+  );
+}
+
 export function deleteSessionFromServer(id: string): Promise<{ ok: boolean }> {
   return requestJson<{ ok: boolean }>(`/api/data/sessions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function saveLoopToServer(loop: InterviewLoop): Promise<{ ok: boolean; id: string }> {
+  return requestJson<{ ok: boolean; id: string }>('/api/data/loops', {
+    method: 'POST',
+    body: JSON.stringify({ loop }),
+  });
+}
+
+export function deleteLoopFromServer(id: string): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>(`/api/data/loops/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
 }

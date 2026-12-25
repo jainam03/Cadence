@@ -128,6 +128,26 @@ export interface SavedSession {
   transcript: TranscriptEntry[];
   metrics: SessionMetrics;
   report: FeedbackReport;
+  loopId?: string;
+  roundIndex?: number;
+  isSummaryOnly?: boolean;
+}
+
+export interface InterviewLoop {
+  id: string;
+  createdAt: string;
+  title: string;
+  sourceType: 'track' | 'tailored';
+  track: InterviewTrack;
+  level: ExperienceLevel;
+  role: string;
+  roundCount: number;
+  completedRounds: number;
+  roundSessionIds: string[];
+  roundTitles: string[];
+  roundScores: number[];
+  aggregateScore: number;
+  aggregateReadiness: FeedbackReport['readinessLabel'];
 }
 
 export type LiveConnectionState =

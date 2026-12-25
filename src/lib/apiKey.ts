@@ -58,6 +58,9 @@ export async function verifyGeminiApiKey(
     return { ok: false, error: 'Please paste a valid Gemini API key without spaces.' };
   }
 
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 10000);
+
   try {
     const response = await fetch(apiUrl('/api/verify-key'), {
       method: 'POST',
@@ -65,6 +68,7 @@ export async function verifyGeminiApiKey(
         'Content-Type': 'application/json',
         'x-gemini-api-key': key,
       },
+      signal: controller.signal,
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.valid) {
@@ -74,10 +78,18 @@ export async function verifyGeminiApiKey(
       };
     }
     return { ok: true };
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return {
+        ok: false,
+        error: 'Verification timed out. Check your connection and try again.',
+      };
+    }
     return {
       ok: false,
       error: 'Unable to reach the server to verify your key. Please try again.',
     };
+  } finally {
+    window.clearTimeout(timeoutId);
   }
 }

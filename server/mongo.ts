@@ -48,7 +48,7 @@ export class MongoNotConfiguredError extends Error {
 }
 
 let clientPromise: Promise<MongoClient> | null = null;
-let indexesInitialized = false;
+let indexInitPromise: Promise<void> | null = null;
 
 export function isMongoConfigured(): boolean {
   const uri = process.env.MONGODB_URI?.trim();
@@ -82,46 +82,52 @@ export async function getMongoDb(): Promise<Db> {
   const client = await clientPromise;
   const db = client.db(getDbName());
 
-  if (!indexesInitialized) {
-    indexesInitialized = true;
-    try {
-      await Promise.all([
-        db.collection<UserDoc>('users').createIndex({ id: 1 }, { unique: true }),
-        db.collection<UserDoc>('users').createIndex({ email: 1 }, { unique: true }),
-        db
-          .collection<UserDoc>('users')
-          .createIndex({ googleSub: 1 }, { unique: true, sparse: true }),
-        db
-          .collection<PreferenceDoc>('user_preferences')
-          .createIndex({ userId: 1 }, { unique: true }),
-        db
-          .collection<RecordDoc>('interview_sessions')
-          .createIndex({ id: 1 }, { unique: true }),
-        db
-          .collection<RecordDoc>('interview_sessions')
-          .createIndex({ userId: 1, createdAt: -1 }),
-        db
-          .collection<RecordDoc>('custom_questions')
-          .createIndex({ id: 1 }, { unique: true }),
-        db
-          .collection<RecordDoc>('custom_questions')
-          .createIndex({ userId: 1, createdAt: -1 }),
-        db
-          .collection<RecordDoc>('tailored_preps')
-          .createIndex({ id: 1 }, { unique: true }),
-        db
-          .collection<RecordDoc>('tailored_preps')
-          .createIndex({ userId: 1, createdAt: -1 }),
-      ]);
-    } catch (err) {
-      indexesInitialized = false;
-      console.error(
-        'MongoDB index creation warning:',
-        err instanceof Error ? err.message : 'unknown error'
-      );
-    }
+  if (!indexInitPromise) {
+    indexInitPromise = Promise.all([
+      db.collection<UserDoc>('users').createIndex({ id: 1 }, { unique: true }),
+      db.collection<UserDoc>('users').createIndex({ email: 1 }, { unique: true }),
+      db
+        .collection<UserDoc>('users')
+        .createIndex({ googleSub: 1 }, { unique: true, sparse: true }),
+      db
+        .collection<PreferenceDoc>('user_preferences')
+        .createIndex({ userId: 1 }, { unique: true }),
+      db
+        .collection<RecordDoc>('interview_sessions')
+        .createIndex({ id: 1 }, { unique: true }),
+      db
+        .collection<RecordDoc>('interview_sessions')
+        .createIndex({ userId: 1, createdAt: -1 }),
+      db
+        .collection<RecordDoc>('custom_questions')
+        .createIndex({ id: 1 }, { unique: true }),
+      db
+        .collection<RecordDoc>('custom_questions')
+        .createIndex({ userId: 1, createdAt: -1 }),
+      db
+        .collection<RecordDoc>('tailored_preps')
+        .createIndex({ id: 1 }, { unique: true }),
+      db
+        .collection<RecordDoc>('tailored_preps')
+        .createIndex({ userId: 1, createdAt: -1 }),
+      db
+        .collection<RecordDoc>('interview_loops')
+        .createIndex({ id: 1 }, { unique: true }),
+      db
+        .collection<RecordDoc>('interview_loops')
+        .createIndex({ userId: 1, createdAt: -1 }),
+    ])
+      .then(() => undefined)
+      .catch((err) => {
+        indexInitPromise = null;
+        console.error(
+          'MongoDB index creation warning:',
+          err instanceof Error ? err.message : 'unknown error'
+        );
+      });
   }
 
+  await indexInitPromise;
   return db;
 }
 
@@ -172,7 +178,7 @@ async function prefsCol(): Promise<Collection<PreferenceDoc>> {
 }
 
 async function recordsCol(
-  name: 'interview_sessions' | 'custom_questions' | 'tailored_preps'
+  name: 'interview_sessions' | 'custom_questions' | 'tailored_preps' | 'interview_loops'
 ): Promise<Collection<RecordDoc>> {
   const db = await getMongoDb();
   return db.collection<RecordDoc>(name);
@@ -344,7 +350,7 @@ export async function saveUserPreferences(
 }
 
 async function listRecords(
-  collection: 'interview_sessions' | 'custom_questions' | 'tailored_preps',
+  collection: 'interview_sessions' | 'custom_questions' | 'tailored_preps' | 'interview_loops',
   userId: string,
   limit: number
 ): Promise<Record<string, unknown>[]> {
@@ -357,38 +363,115 @@ async function listRecords(
   return docs.map((d) => d.payload);
 }
 
+async function listSessionSummaries(
+  userId: string,
+  limit: number
+): Promise<Record<string, unknown>[]> {
+  const col = await recordsCol('interview_sessions');
+  const docs = await col
+    .find(
+      { userId },
+      {
+        projection: {
+          _id: 0,
+          'payload.id': 1,
+          'payload.createdAt': 1,
+          'payload.track': 1,
+          'payload.level': 1,
+          'payload.role': 1,
+          'payload.voiceName': 1,
+          'payload.loopId': 1,
+          'payload.roundIndex': 1,
+          'payload.question.id': 1,
+          'payload.question.track': 1,
+          'payload.question.level': 1,
+          'payload.question.category': 1,
+          'payload.question.title': 1,
+          'payload.question.prompt': 1,
+          'payload.question.framework': 1,
+          'payload.question.targetSeconds': 1,
+          'payload.metrics': 1,
+          'payload.report.overallScore': 1,
+          'payload.report.readinessLabel': 1,
+          'payload.report.executiveSummary': 1,
+          'payload.report.dimensionScores': 1,
+          'payload.report.pacingAnalysis.assessment': 1,
+        },
+      }
+    )
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .toArray();
+
+  return docs.map((d) => {
+    const p = (d.payload ?? {}) as Record<string, unknown>;
+    const report = (p.report ?? {}) as Record<string, unknown>;
+    return {
+      ...p,
+      transcript: [],
+      report: {
+        ...report,
+        frameworkBreakdown: [],
+        strengths: [],
+        improvements: [],
+        rewrittenAnswer: '',
+        suggestedFollowUp: '',
+      },
+      isSummaryOnly: true,
+    };
+  });
+}
+
 export async function getUserBundle(userId: string) {
-  const [preferences, sessions, customQuestions, tailoredPreps] = await Promise.all([
+  const [preferences, sessions, customQuestions, tailoredPreps, loops] = await Promise.all([
     getUserPreferences(userId),
-    listRecords('interview_sessions', userId, 60),
+    listSessionSummaries(userId, 100),
     listRecords('custom_questions', userId, 60),
     listRecords('tailored_preps', userId, 20),
+    listRecords('interview_loops', userId, 40),
   ]);
-  return { preferences, sessions, customQuestions, tailoredPreps };
+  return { preferences, sessions, customQuestions, tailoredPreps, loops };
+}
+
+export async function getInterviewSessionById(
+  userId: string,
+  id: string
+): Promise<Record<string, unknown> | null> {
+  const col = await recordsCol('interview_sessions');
+  const doc = await col.findOne({ id, userId }, { projection: { _id: 0, payload: 1 } });
+  return doc ? doc.payload : null;
 }
 
 async function upsertScopedRecord(
-  collection: 'interview_sessions' | 'custom_questions' | 'tailored_preps',
+  collection: 'interview_sessions' | 'custom_questions' | 'tailored_preps' | 'interview_loops',
   userId: string,
   id: string,
   createdAt: string,
   payload: Record<string, unknown>
 ): Promise<boolean> {
   const col = await recordsCol(collection);
-  const existing = await col.findOne({ id });
-  if (existing && existing.userId !== userId) {
-    // Reject attempts to overwrite another user's document ID
-    return false;
+  try {
+    // Single-trip atomic upsert: the unique index on { id } rejects cross-user overwrites with code 11000
+    await col.updateOne(
+      { id, userId },
+      {
+        $set: { payload },
+        $setOnInsert: { id, userId, createdAt },
+      },
+      { upsert: true }
+    );
+    return true;
+  } catch (err: unknown) {
+    if (
+      typeof err === 'object' &&
+      err !== null &&
+      'code' in err &&
+      (err as { code?: number }).code === 11000
+    ) {
+      return false;
+    }
+    throw err;
   }
-  await col.updateOne(
-    { id, userId },
-    {
-      $set: { payload },
-      $setOnInsert: { id, userId, createdAt },
-    },
-    { upsert: true }
-  );
-  return true;
 }
 
 export function upsertInterviewSession(
@@ -429,6 +512,21 @@ export function upsertTailoredPrep(
 
 export async function deleteTailoredPrep(userId: string, id: string): Promise<boolean> {
   const col = await recordsCol('tailored_preps');
+  const res = await col.deleteOne({ id, userId });
+  return res.deletedCount > 0;
+}
+
+export function upsertInterviewLoop(
+  userId: string,
+  id: string,
+  createdAt: string,
+  payload: Record<string, unknown>
+): Promise<boolean> {
+  return upsertScopedRecord('interview_loops', userId, id, createdAt, payload);
+}
+
+export async function deleteInterviewLoop(userId: string, id: string): Promise<boolean> {
+  const col = await recordsCol('interview_loops');
   const res = await col.deleteOne({ id, userId });
   return res.deletedCount > 0;
 }

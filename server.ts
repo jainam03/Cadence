@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import compression from 'compression';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
@@ -25,10 +26,12 @@ import {
 import {
   closeMongo,
   createEmailUser,
+  deleteInterviewLoop,
   deleteInterviewSession,
   deleteTailoredPrep,
   findUserAuthDocByEmail,
   findUserById,
+  getInterviewSessionById,
   getUserBundle,
   isMongoConfigured,
   MongoNotConfiguredError,
@@ -37,6 +40,7 @@ import {
   touchUserLogin,
   upsertCustomQuestion,
   upsertGoogleUser,
+  upsertInterviewLoop,
   upsertInterviewSession,
   upsertTailoredPrep,
   type DbUser,
@@ -416,6 +420,7 @@ app.use(
   })
 );
 
+app.use(compression({ threshold: 1024 }));
 app.use(express.json({ limit: '2mb' }));
 
 // Never cache API responses carrying user-specific interview results
@@ -447,18 +452,53 @@ app.post('/api/verify-key', async (req: Request, res: Response) => {
     return;
   }
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 6000);
+
   try {
-    const ai = createGeminiClient(apiKey);
-    await ai.interactions.create({
-      model: 'gemini-helium',
-      input: 'Reply with OK.',
-      generation_config: { thinking_level: 'minimal' },
-      store: false,
+    // Lightweight metadata check verifies key validity in ~150-300ms with zero token generation
+    const checkRes = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',
+      {
+        method: 'GET',
+        headers: { 'x-goog-api-key': apiKey },
+        signal: controller.signal,
+      }
+    );
+
+    if (checkRes.ok) {
+      res.json({ valid: true });
+      return;
+    }
+
+    if (checkRes.status === 429) {
+      res.status(429).json({
+        error: 'This Gemini API key is temporarily rate-limited. Wait a moment and try again.',
+      });
+      return;
+    }
+
+    if (checkRes.status === 400 || checkRes.status === 401 || checkRes.status === 403) {
+      res.status(401).json({
+        error: 'This Gemini API key was rejected. Check that it is active and has Gemini API access enabled.',
+      });
+      return;
+    }
+
+    res.status(502).json({
+      error: 'Could not verify your Gemini API key right now. Please try again shortly.',
     });
-    res.json({ valid: true });
   } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      res.status(504).json({
+        error: 'Verification timed out contacting Google AI. Please check your connection and retry.',
+      });
+      return;
+    }
     const formatted = formatApiError(err);
     res.status(formatted.status).json({ error: formatted.message });
+  } finally {
+    clearTimeout(timeoutId);
   }
 });
 
@@ -1250,6 +1290,25 @@ app.post('/api/data/sessions', requireAuth, async (req: AuthedRequest, res: Resp
   }
 });
 
+app.get('/api/data/sessions/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ error: 'Session ID is required.' });
+      return;
+    }
+    const session = await getInterviewSessionById(user.id, id);
+    if (!session) {
+      res.status(404).json({ error: 'Session not found.' });
+      return;
+    }
+    res.json({ session });
+  } catch (err) {
+    handleDbError(res, err, 'Get session error');
+  }
+});
+
 app.delete('/api/data/sessions/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
   if (!verifyAllowedOrigin(req, res)) return;
   try {
@@ -1263,6 +1322,48 @@ app.delete('/api/data/sessions/:id', requireAuth, async (req: AuthedRequest, res
     res.json({ ok: true, deleted });
   } catch (err) {
     handleDbError(res, err, 'Delete session error');
+  }
+});
+
+app.post('/api/data/loops', requireAuth, async (req: AuthedRequest, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    const user = req.user!;
+    const loop = req.body?.loop;
+    if (!loop || typeof loop !== 'object' || !Array.isArray(loop.roundSessionIds)) {
+      res.status(400).json({ error: 'Valid interview loop payload is required.' });
+      return;
+    }
+    const id = normalizeRecordId(loop.id, 'loop');
+    const createdAt = normalizeIsoDate(loop.createdAt);
+    const ok = await upsertInterviewLoop(user.id, id, createdAt, {
+      ...loop,
+      id,
+      createdAt,
+    });
+    if (!ok) {
+      res.status(403).json({ error: 'Cannot overwrite another user loop.' });
+      return;
+    }
+    res.json({ ok: true, id });
+  } catch (err) {
+    handleDbError(res, err, 'Save loop error');
+  }
+});
+
+app.delete('/api/data/loops/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+  if (!verifyAllowedOrigin(req, res)) return;
+  try {
+    const user = req.user!;
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ error: 'Loop ID is required.' });
+      return;
+    }
+    const deleted = await deleteInterviewLoop(user.id, id);
+    res.json({ ok: true, deleted });
+  } catch (err) {
+    handleDbError(res, err, 'Delete loop error');
   }
 });
 
@@ -1700,8 +1801,17 @@ async function start() {
     app.use(vite.middlewares);
   } else {
     const distPath = resolveDistDir();
-    app.use(express.static(distPath));
+    // Long-term immutable cache for Vite's content-hashed asset bundles
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), {
+        immutable: true,
+        maxAge: '1y',
+      })
+    );
+    app.use(express.static(distPath, { maxAge: '1h' }));
     app.get('*', (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

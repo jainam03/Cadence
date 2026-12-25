@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { LEVEL_LABELS, TRACK_LABELS } from '../data/questions';
 import { formatDuration } from './pacing';
-import type { SavedSession } from '../types';
+import type { InterviewLoop, SavedSession } from '../types';
 
 const PAGE_W = 210; // A4 width mm
 const PAGE_H = 297; // A4 height mm
@@ -431,4 +431,158 @@ export function downloadSessionPdf(session: SavedSession): void {
   }
 
   doc.save(`cadence-report-${sanitizeFileSlug(question.title)}.pdf`);
+}
+
+export function downloadLoopPdf(loop: InterviewLoop, rounds: SavedSession[]): void {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+  let y = MARGIN;
+
+  const ensureSpace = (neededMm: number) => {
+    if (y + neededMm > BOTTOM_LIMIT) {
+      doc.addPage();
+      y = MARGIN;
+    }
+  };
+
+  const drawRule = () => {
+    doc.setDrawColor(...COLORS.border);
+    doc.setLineWidth(0.25);
+    doc.line(MARGIN, y, PAGE_W - MARGIN, y);
+  };
+
+  const writeWrapped = (
+    text: string,
+    x: number,
+    maxWidth: number,
+    lineHeight: number,
+    fontSize: number,
+    color: [number, number, number],
+    fontStyle: 'normal' | 'bold' | 'italic' = 'normal'
+  ) => {
+    doc.setFont('helvetica', fontStyle);
+    doc.setFontSize(fontSize);
+    doc.setTextColor(...color);
+    const lines = doc.splitTextToSize(text || '', maxWidth) as string[];
+    for (const line of lines) {
+      ensureSpace(lineHeight + 1);
+      doc.text(line, x, y);
+      y += lineHeight;
+    }
+  };
+
+  doc.setFillColor(...COLORS.blue);
+  doc.rect(0, 0, PAGE_W, 3.2, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(...COLORS.ink);
+  doc.text('Cadence', MARGIN, y + 3);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...COLORS.muted);
+  const dateLabel = new Date(loop.createdAt).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  doc.text(`Mock Interview Loop Summary  ·  ${dateLabel}`, PAGE_W - MARGIN, y + 3, {
+    align: 'right',
+  });
+
+  y += 10;
+  drawRule();
+  y += 8;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...COLORS.muted);
+  doc.text(
+    `${TRACK_LABELS[loop.track]}  ·  ${LEVEL_LABELS[loop.level]}  ·  ${loop.role}  ·  ${loop.completedRounds} of ${loop.roundCount} rounds`,
+    MARGIN,
+    y
+  );
+
+  y += 6;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(...COLORS.ink);
+  doc.text(loop.title, MARGIN, y);
+
+  y += 7;
+  doc.setFillColor(...COLORS.surface);
+  doc.setDrawColor(...COLORS.border);
+  doc.roundedRect(MARGIN, y, CONTENT_W, 18, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...COLORS.muted);
+  doc.text('OVERALL LOOP SCORE', MARGIN + 5, y + 6);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(...COLORS.ink);
+  doc.text(`${loop.aggregateScore}/100`, MARGIN + 5, y + 13);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(...COLORS.blue);
+  doc.text(loop.aggregateReadiness, PAGE_W - MARGIN - 5, y + 11, { align: 'right' });
+
+  y += 26;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(...COLORS.ink);
+  doc.text('Round-by-Round Breakdown', MARGIN, y);
+  y += 6;
+
+  rounds.forEach((r, idx) => {
+    ensureSpace(34);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...COLORS.ink);
+    doc.text(`Round ${idx + 1}: ${r.question.title}`, MARGIN, y);
+    doc.setTextColor(...COLORS.blue);
+    doc.text(`${r.report.overallScore}/100`, PAGE_W - MARGIN, y, { align: 'right' });
+
+    y += 4.5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...COLORS.muted);
+    doc.text(
+      `${TRACK_LABELS[r.track]}  ·  ${r.metrics.wpm > 0 ? `${r.metrics.wpm} WPM` : 'N/A'}  ·  ${r.metrics.fillerCount} fillers  ·  ${r.report.readinessLabel}`,
+      MARGIN,
+      y
+    );
+
+    y += 4.5;
+    if (r.report.executiveSummary) {
+      writeWrapped(r.report.executiveSummary, MARGIN, CONTENT_W, 4.1, 8.5, COLORS.slate);
+    }
+    if (r.report.strengths.length > 0) {
+      y += 1.2;
+      writeWrapped(`Strength: ${r.report.strengths[0]}`, MARGIN, CONTENT_W, 3.9, 8.2, COLORS.emerald);
+    }
+    if (r.report.improvements.length > 0) {
+      y += 1;
+      writeWrapped(`Next Focus: ${r.report.improvements[0]}`, MARGIN, CONTENT_W, 3.9, 8.2, COLORS.amber);
+    }
+    y += 4;
+    drawRule();
+    y += 6;
+  });
+
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...COLORS.muted);
+    doc.text('Cadence · Live Voice Mock-Interview Coach', MARGIN, PAGE_H - 9);
+    doc.text(`Page ${p} of ${totalPages}`, PAGE_W - MARGIN, PAGE_H - 9, {
+      align: 'right',
+    });
+  }
+
+  doc.save(`cadence-loop-${sanitizeFileSlug(loop.title)}.pdf`);
 }

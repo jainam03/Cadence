@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
   FileUp,
   HelpCircle,
+  Layers,
   Loader2,
   Mic,
   MicOff,
@@ -21,13 +22,27 @@ import { ApiKeyGate } from './components/ApiKeyGate';
 import { ApiKeyModal } from './components/ApiKeyModal';
 import { AuthGate } from './components/AuthGate';
 import { CadenceVisualizer } from './components/CadenceVisualizer';
-import { FeedbackReportView } from './components/FeedbackReportView';
-import { HistoryView } from './components/HistoryView';
 import { LegalPage } from './components/LegalPage';
-import { QuestionsView } from './components/QuestionsView';
-import { RubricView } from './components/RubricView';
-import { TailoredPrepView } from './components/TailoredPrepView';
 import { TranscriptView } from './components/TranscriptView';
+
+const FeedbackReportView = lazy(() =>
+  import('./components/FeedbackReportView').then((m) => ({ default: m.FeedbackReportView }))
+);
+const HistoryView = lazy(() =>
+  import('./components/HistoryView').then((m) => ({ default: m.HistoryView }))
+);
+const LoopSummaryView = lazy(() =>
+  import('./components/LoopSummaryView').then((m) => ({ default: m.LoopSummaryView }))
+);
+const QuestionsView = lazy(() =>
+  import('./components/QuestionsView').then((m) => ({ default: m.QuestionsView }))
+);
+const RubricView = lazy(() =>
+  import('./components/RubricView').then((m) => ({ default: m.RubricView }))
+);
+const TailoredPrepView = lazy(() =>
+  import('./components/TailoredPrepView').then((m) => ({ default: m.TailoredPrepView }))
+);
 import {
   CURATED_QUESTIONS,
   LEVEL_LABELS,
@@ -49,12 +64,15 @@ import {
   formatDuration,
 } from './lib/pacing';
 import {
+  deleteLoopFromServer,
   deleteSessionFromServer,
   deleteTailoredPrepFromServer,
   fetchAuthConfig,
   fetchCurrentUser,
+  fetchSessionDetail,
   importLegacyDataToServer,
   saveCustomQuestionToServer,
+  saveLoopToServer,
   savePreferencesToServer,
   saveSessionToServer,
   saveTailoredPrepToServer,
@@ -74,6 +92,8 @@ import {
 import type {
   AppView,
   ExperienceLevel,
+  FeedbackReport,
+  InterviewLoop,
   InterviewQuestion,
   InterviewTrack,
   LiveConnectionState,
@@ -82,6 +102,27 @@ import type {
   TranscriptEntry,
   VoiceOption,
 } from './types';
+
+function deriveReadinessLabel(score: number): FeedbackReport['readinessLabel'] {
+  if (score >= 82) return 'Strong Hire Signal';
+  if (score >= 68) return 'Solid Foundation';
+  if (score >= 52) return 'Developing';
+  return 'Needs Structure';
+}
+
+interface ActiveLoopState {
+  id: string;
+  createdAt: string;
+  title: string;
+  sourceType: 'track' | 'tailored';
+  track: InterviewTrack;
+  level: ExperienceLevel;
+  role: string;
+  questions: InterviewQuestion[];
+  currentIndex: number;
+  roundSessions: SavedSession[];
+  pendingCount: number;
+}
 
 function createId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -124,7 +165,19 @@ export default function App() {
   const [customQuestions, setCustomQuestions] = useState<InterviewQuestion[]>([]);
   const [tailoredPreps, setTailoredPreps] = useState<TailoredPrepSession[]>([]);
   const [sessions, setSessions] = useState<SavedSession[]>([]);
+  const [loops, setLoops] = useState<InterviewLoop[]>([]);
   const [activeReport, setActiveReport] = useState<SavedSession | null>(null);
+  const [activeLoopSummary, setActiveLoopSummary] = useState<InterviewLoop | null>(null);
+  const [loadingReport, setLoadingReport] = useState(false);
+
+  // Mock Interview Loop setup & active runner state
+  const [practiceMode, setPracticeMode] = useState<'single' | 'loop'>('single');
+  const [loopCount, setLoopCount] = useState<number>(3);
+  const [loopSource, setLoopSource] = useState<string>('track');
+  const [activeLoop, setActiveLoop] = useState<ActiveLoopState | null>(null);
+  const activeLoopRef = useRef<ActiveLoopState | null>(null);
+  activeLoopRef.current = activeLoop;
+  const loopEvalPromisesRef = useRef<Promise<SavedSession | null>[]>([]);
 
   const allQuestions = useMemo(
     () => [...customQuestions, ...CURATED_QUESTIONS],
@@ -258,6 +311,7 @@ export default function App() {
   const applyWorkspaceBundle = useCallback((bundle: WorkspaceBundle) => {
     setWorkspaceUser(bundle.user);
     setSessions(bundle.sessions);
+    setLoops(Array.isArray(bundle.loops) ? bundle.loops : []);
     setCustomQuestions(bundle.customQuestions);
     setTailoredPreps(bundle.tailoredPreps);
     if (bundle.preferences) {
@@ -379,7 +433,128 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [isLive]);
 
-  const startSession = useCallback(async () => {
+  // Keyboard shortcuts: M toggles mute during live voice sessions, Esc closes modals
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setKeyModalOpen(false);
+        setAccountModalOpen(false);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.key === 'm' || e.key === 'M') && isLive && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        setIsMuted((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isLive]);
+
+  const ensureFullSession = useCallback(async (session: SavedSession): Promise<SavedSession> => {
+    if (!session.isSummaryOnly) return session;
+    try {
+      const { session: full } = await fetchSessionDetail(session.id);
+      setSessions((prev) => prev.map((s) => (s.id === full.id ? full : s)));
+      return full;
+    } catch {
+      return session;
+    }
+  }, []);
+
+  const openSessionReport = useCallback(
+    async (session: SavedSession) => {
+      setActiveLoopSummary(null);
+      setView('practice');
+      setActiveReport(session);
+      if (session.isSummaryOnly) {
+        setLoadingReport(true);
+        const full = await ensureFullSession(session);
+        setActiveReport(full);
+        setLoadingReport(false);
+      }
+    },
+    [ensureFullSession]
+  );
+
+  const evaluateTranscriptSnapshot = useCallback(
+    async (params: {
+      question: InterviewQuestion;
+      trackValue: InterviewTrack;
+      levelValue: ExperienceLevel;
+      roleValue: string;
+      voiceValue: VoiceOption['id'];
+      transcriptEntries: TranscriptEntry[];
+      elapsedSec: number;
+      speakingSec: number;
+      loopId?: string;
+      roundIndex?: number;
+    }): Promise<SavedSession> => {
+      const metrics = computeSessionMetrics(
+        params.transcriptEntries,
+        params.elapsedSec,
+        params.speakingSec
+      );
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+      try {
+        const response = await fetch(apiUrl('/api/evaluate'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-gemini-api-key': storedKey?.key ?? '',
+          },
+          body: JSON.stringify({
+            track: params.trackValue,
+            level: params.levelValue,
+            role: params.roleValue.trim() || 'Software Engineer',
+            question: params.question.prompt,
+            transcript: params.transcriptEntries.map((entry) => ({
+              speaker: entry.speaker,
+              text: entry.text,
+            })),
+            metrics,
+          }),
+          signal: controller.signal,
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+          setKeyModalOpen(true);
+          throw new Error(data.error || 'Please check your Gemini API key.');
+        }
+        if (!response.ok || !data.report) {
+          throw new Error(data.error || 'Evaluation failed.');
+        }
+        return {
+          id: createId('session'),
+          createdAt: new Date().toISOString(),
+          track: params.trackValue,
+          level: params.levelValue,
+          role: params.roleValue.trim() || 'Software Engineer',
+          voiceName: params.voiceValue,
+          question: params.question,
+          transcript: params.transcriptEntries,
+          metrics,
+          report: data.report,
+          ...(params.loopId ? { loopId: params.loopId, roundIndex: params.roundIndex } : {}),
+        };
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          throw new Error('Evaluation timed out after 45 seconds. Please try again.');
+        }
+        throw err;
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+    },
+    [storedKey]
+  );
+
+  const startSession = useCallback(async (overrideQuestion?: InterviewQuestion) => {
+    const targetQuestion = overrideQuestion ?? selectedQuestion;
+    const targetTrack = overrideQuestion ? overrideQuestion.track : track;
+    const targetLevel = overrideQuestion ? overrideQuestion.level : level;
     if (!storedKey?.key) {
       setKeyModalOpen(true);
       return;
@@ -446,14 +621,14 @@ export default function App() {
           type: 'start',
           apiKey: storedKey.key,
           config: {
-            track,
-            level,
+            track: targetTrack,
+            level: targetLevel,
             role: role.trim() || 'Software Engineer',
             voiceName,
-            question: selectedQuestion.prompt,
-            framework: selectedQuestion.framework,
-            rubricFocus: selectedQuestion.rubricCues,
-            contextSummary: selectedQuestion.contextSummary || '',
+            question: targetQuestion.prompt,
+            framework: targetQuestion.framework,
+            rubricFocus: targetQuestion.rubricCues,
+            contextSummary: targetQuestion.contextSummary || '',
           },
         })
       );
@@ -554,12 +729,79 @@ export default function App() {
     voiceName,
   ]);
 
+  const buildLoopQuestions = useCallback((): {
+    sourceType: 'track' | 'tailored';
+    title: string;
+    questions: InterviewQuestion[];
+  } | null => {
+    if (loopSource !== 'track') {
+      const prep = tailoredPreps.find((p) => p.id === loopSource);
+      if (prep && prep.questions.length > 0) {
+        const picked = prep.questions.slice(0, loopCount);
+        return {
+          sourceType: 'tailored',
+          title: `${prep.roleTitle || 'Tailored'} Mock Loop`,
+          questions: picked,
+        };
+      }
+    }
+    const trackPool = allQuestions.filter((q) => q.track === track);
+    const otherPool = allQuestions.filter((q) => q.track !== track);
+    const merged = [...trackPool, ...otherPool];
+    const unique: InterviewQuestion[] = [];
+    const seen = new Set<string>();
+    for (const q of merged) {
+      if (seen.has(q.id)) continue;
+      seen.add(q.id);
+      unique.push(q);
+      if (unique.length >= loopCount) break;
+    }
+    if (unique.length === 0) return null;
+    return {
+      sourceType: 'track',
+      title: `${TRACK_LABELS[track]} Mock Loop (${unique.length} Rounds)`,
+      questions: unique,
+    };
+  }, [allQuestions, loopCount, loopSource, tailoredPreps, track]);
+
+  const handleStartPracticeClick = useCallback(() => {
+    if (practiceMode === 'loop' && !activeLoopRef.current) {
+      const built = buildLoopQuestions();
+      if (!built || built.questions.length < 2) {
+        setErrorMessage('Add at least two questions to start a mock interview loop.');
+        return;
+      }
+      const newLoop: ActiveLoopState = {
+        id: createId('loop'),
+        createdAt: new Date().toISOString(),
+        title: built.title,
+        sourceType: built.sourceType,
+        track,
+        level,
+        role: role.trim() || 'Software Engineer',
+        questions: built.questions,
+        currentIndex: 0,
+        roundSessions: [],
+        pendingCount: 0,
+      };
+      loopEvalPromisesRef.current = [];
+      setActiveLoop(newLoop);
+      activeLoopRef.current = newLoop;
+      setSelectedQuestion(built.questions[0]);
+      setTrack(built.questions[0].track);
+      setLevel(built.questions[0].level);
+      void startSession(built.questions[0]);
+      return;
+    }
+    void startSession();
+  }, [buildLoopQuestions, level, practiceMode, role, startSession, track]);
+
   const handleEndAndEvaluate = useCallback(async () => {
     flushInterviewer();
     flushCandidate();
     teardownMedia();
 
-    const finalTranscript = transcriptRef.current;
+    const finalTranscript = [...transcriptRef.current];
     const finalCandidateWords = finalTranscript
       .filter((t) => t.speaker === 'candidate')
       .map((t) => t.text)
@@ -567,6 +809,129 @@ export default function App() {
       .trim()
       .split(/\s+/)
       .filter(Boolean).length;
+
+    const currentLoop = activeLoopRef.current;
+
+    // Loop mode: advance rounds while evaluating in the background, or finalize loop summary
+    if (currentLoop) {
+      const isLastRound = currentLoop.currentIndex >= currentLoop.questions.length - 1;
+      const roundIdx = currentLoop.currentIndex;
+      const roundQuestion = currentLoop.questions[roundIdx];
+      const elapsedSnap = elapsedRef.current;
+      const speakingSnap = Math.round(speakingMsRef.current / 1000);
+
+      setErrorMessage(null);
+
+      if (finalCandidateWords >= 4) {
+        setActiveLoop((prev) =>
+          prev ? { ...prev, pendingCount: prev.pendingCount + 1 } : prev
+        );
+        const evalPromise = evaluateTranscriptSnapshot({
+          question: roundQuestion,
+          trackValue: roundQuestion.track,
+          levelValue: roundQuestion.level,
+          roleValue: currentLoop.role,
+          voiceValue: voiceName,
+          transcriptEntries: finalTranscript,
+          elapsedSec: elapsedSnap,
+          speakingSec: speakingSnap,
+          loopId: currentLoop.id,
+          roundIndex: roundIdx,
+        })
+          .then((saved) => {
+            setSessions((prev) => [saved, ...prev]);
+            saveSessionToServer(saved).catch(() => {});
+            setActiveLoop((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    roundSessions: [...prev.roundSessions, saved],
+                    pendingCount: Math.max(0, prev.pendingCount - 1),
+                  }
+                : prev
+            );
+            return saved;
+          })
+          .catch((err) => {
+            setErrorMessage(
+              err instanceof Error
+                ? `Round ${roundIdx + 1} evaluation failed: ${err.message}`
+                : `Round ${roundIdx + 1} evaluation failed.`
+            );
+            setActiveLoop((prev) =>
+              prev ? { ...prev, pendingCount: Math.max(0, prev.pendingCount - 1) } : prev
+            );
+            return null;
+          });
+        loopEvalPromisesRef.current.push(evalPromise);
+      }
+
+      if (!isLastRound) {
+        const nextIdx = roundIdx + 1;
+        const nextQ = currentLoop.questions[nextIdx];
+        setActiveLoop((prev) => (prev ? { ...prev, currentIndex: nextIdx } : prev));
+        setSelectedQuestion(nextQ);
+        setTrack(nextQ.track);
+        setLevel(nextQ.level);
+        setTranscript([]);
+        setInterimCandidate('');
+        setInterimInterviewer('');
+        setElapsedSeconds(0);
+        setSpeakingSeconds(0);
+        setConnectionState('idle');
+        return;
+      }
+
+      setConnectionState('evaluating');
+      const results = await Promise.all(loopEvalPromisesRef.current);
+      const validRounds = results
+        .filter((s): s is SavedSession => Boolean(s))
+        .sort((a, b) => (a.roundIndex ?? 0) - (b.roundIndex ?? 0));
+
+      loopEvalPromisesRef.current = [];
+      setActiveLoop(null);
+      activeLoopRef.current = null;
+      setConnectionState('idle');
+
+      if (validRounds.length === 0) {
+        setErrorMessage(
+          'No rounds had enough spoken answer to evaluate. Try practicing a full response in each round.'
+        );
+        return;
+      }
+
+      const aggregateScore = Math.round(
+        validRounds.reduce((sum, s) => sum + s.report.overallScore, 0) / validRounds.length
+      );
+      const summary: InterviewLoop = {
+        id: currentLoop.id,
+        createdAt: currentLoop.createdAt,
+        title: currentLoop.title,
+        sourceType: currentLoop.sourceType,
+        track: currentLoop.track,
+        level: currentLoop.level,
+        role: currentLoop.role,
+        roundCount: currentLoop.questions.length,
+        completedRounds: validRounds.length,
+        roundSessionIds: validRounds.map((s) => s.id),
+        roundTitles: validRounds.map((s) => s.question.title),
+        roundScores: validRounds.map((s) => s.report.overallScore),
+        aggregateScore,
+        aggregateReadiness: deriveReadinessLabel(aggregateScore),
+      };
+
+      setLoops((prev) => [summary, ...prev]);
+      saveLoopToServer(summary).catch((err) => {
+        setErrorMessage(
+          err instanceof Error
+            ? `Loop summary ready, but failed to sync to database: ${err.message}`
+            : 'Loop summary ready, but failed to sync to database.'
+        );
+      });
+      setActiveLoopSummary(summary);
+      setView('history');
+      return;
+    }
 
     if (finalCandidateWords < 4) {
       setConnectionState('idle');
@@ -579,52 +944,17 @@ export default function App() {
     setErrorMessage(null);
     setConnectionState('evaluating');
 
-    const metrics = computeSessionMetrics(
-      finalTranscript,
-      elapsedRef.current,
-      Math.round(speakingMsRef.current / 1000)
-    );
-
     try {
-      const response = await fetch(apiUrl('/api/evaluate'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-gemini-api-key': storedKey?.key ?? '',
-        },
-        body: JSON.stringify({
-          track,
-          level,
-          role: role.trim() || 'Software Engineer',
-          question: selectedQuestion.prompt,
-          transcript: finalTranscript.map((entry) => ({
-            speaker: entry.speaker,
-            text: entry.text,
-          })),
-          metrics,
-        }),
-      });
-      const data = await response.json();
-      if (response.status === 401) {
-        setKeyModalOpen(true);
-        throw new Error(data.error || 'Please check your Gemini API key.');
-      }
-      if (!response.ok || !data.report) {
-        throw new Error(data.error || 'Evaluation failed.');
-      }
-
-      const saved: SavedSession = {
-        id: createId('session'),
-        createdAt: new Date().toISOString(),
-        track,
-        level,
-        role: role.trim() || 'Software Engineer',
-        voiceName,
+      const saved = await evaluateTranscriptSnapshot({
         question: selectedQuestion,
-        transcript: finalTranscript,
-        metrics,
-        report: data.report,
-      };
+        trackValue: track,
+        levelValue: level,
+        roleValue: role,
+        voiceValue: voiceName,
+        transcriptEntries: finalTranscript,
+        elapsedSec: elapsedRef.current,
+        speakingSec: Math.round(speakingMsRef.current / 1000),
+      });
 
       setSessions((prev) => [saved, ...prev]);
       saveSessionToServer(saved).catch((err) => {
@@ -643,12 +973,12 @@ export default function App() {
       setConnectionState('error');
     }
   }, [
+    evaluateTranscriptSnapshot,
     flushCandidate,
     flushInterviewer,
     level,
     role,
     selectedQuestion,
-    storedKey,
     teardownMedia,
     track,
     voiceName,
@@ -779,6 +1109,20 @@ export default function App() {
     }
   };
 
+  const handleDeleteLoop = (id: string) => {
+    setLoops((prev) => prev.filter((l) => l.id !== id));
+    deleteLoopFromServer(id).catch((err) => {
+      setErrorMessage(
+        err instanceof Error
+          ? `Unable to remove loop from database: ${err.message}`
+          : 'Unable to remove loop from database.'
+      );
+    });
+    if (activeLoopSummary?.id === id) {
+      setActiveLoopSummary(null);
+    }
+  };
+
   // Compute live pacing telemetry from actual transcript + active speaking time
   const liveMetrics = useMemo(() => {
     const combined: TranscriptEntry[] = interimCandidate.trim()
@@ -873,9 +1217,14 @@ export default function App() {
     teardownMedia();
     setWorkspaceUser(null);
     setSessions([]);
+    setLoops([]);
     setCustomQuestions([]);
     setTailoredPreps([]);
     setActiveReport(null);
+    setActiveLoopSummary(null);
+    setActiveLoop(null);
+    activeLoopRef.current = null;
+    loopEvalPromisesRef.current = [];
     setAccountModalOpen(false);
     setLegacyImportAvailable(false);
     hydratedRef.current = false;
@@ -943,7 +1292,7 @@ export default function App() {
                 { id: 'practice', label: 'Practice' },
                 { id: 'tailored', label: 'JD & Resume' },
                 { id: 'questions', label: 'Questions' },
-                { id: 'history', label: 'History' },
+                { id: 'history', label: 'Progress' },
                 { id: 'rubric', label: 'Rubric' },
               ] as const
             ).map((item) => {
@@ -991,12 +1340,16 @@ export default function App() {
                 className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
-                End &amp; Evaluate
+                {activeLoop && activeLoop.currentIndex < activeLoop.questions.length - 1
+                  ? 'Next Round'
+                  : activeLoop
+                    ? 'Finish Loop'
+                    : 'End & Evaluate'}
               </button>
             ) : (
               <button
                 type="button"
-                onClick={startSession}
+                onClick={handleStartPracticeClick}
                 disabled={connectionState === 'evaluating'}
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap shrink-0"
               >
@@ -1005,7 +1358,11 @@ export default function App() {
                 ) : (
                   <Mic className="h-3.5 w-3.5" />
                 )}
-                {connectionState === 'evaluating' ? 'Evaluating…' : 'Start Session'}
+                {connectionState === 'evaluating'
+                  ? 'Evaluating…'
+                  : activeLoop
+                    ? `Start Round ${activeLoop.currentIndex + 1}`
+                    : 'Start Session'}
               </button>
             )}
           </div>
@@ -1021,7 +1378,7 @@ export default function App() {
               { id: 'practice', label: 'Practice' },
               { id: 'tailored', label: 'JD & Resume' },
               { id: 'questions', label: 'Questions' },
-              { id: 'history', label: 'History' },
+              { id: 'history', label: 'Progress' },
               { id: 'rubric', label: 'Rubric' },
             ] as const
           ).map((item) => (
@@ -1057,12 +1414,28 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-7xl px-6 py-7">
+        <Suspense
+          fallback={
+            <div className="mx-auto max-w-6xl space-y-4 py-10">
+              <div className="h-8 w-48 animate-pulse rounded-lg bg-slate-200/80" />
+              <div className="h-32 w-full animate-pulse rounded-2xl bg-slate-200/60" />
+              <div className="h-64 w-full animate-pulse rounded-2xl bg-slate-200/50" />
+            </div>
+          }
+        >
         {view === 'practice' && activeReport ? (
-          <FeedbackReportView
-            session={activeReport}
-            onBack={() => setActiveReport(null)}
-            onPracticeFollowUp={handlePracticeFollowUp}
-          />
+          loadingReport ? (
+            <div className="mx-auto max-w-6xl space-y-4 py-12">
+              <div className="h-8 w-56 animate-pulse rounded-lg bg-slate-200/80" />
+              <div className="h-48 w-full animate-pulse rounded-2xl bg-slate-200/60" />
+            </div>
+          ) : (
+            <FeedbackReportView
+              session={activeReport}
+              onBack={() => setActiveReport(null)}
+              onPracticeFollowUp={handlePracticeFollowUp}
+            />
+          )
         ) : view === 'practice' ? (
           <div className="space-y-6">
             {/* Inline Error Notice */}
@@ -1104,10 +1477,102 @@ export default function App() {
               </div>
             )}
 
+            {/* Active Mock Loop Progress Bar */}
+            {activeLoop && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-5 py-3 text-xs text-blue-950">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Layers className="h-4 w-4 text-blue-700" />
+                  <span className="font-semibold">
+                    Round {activeLoop.currentIndex + 1} of {activeLoop.questions.length}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{activeLoop.title}</span>
+                  {activeLoop.pendingCount > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 text-blue-700">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        Grading {activeLoop.pendingCount} round{activeLoop.pendingCount > 1 ? 's' : ''}…
+                      </span>
+                    </>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    teardownMedia();
+                    loopEvalPromisesRef.current = [];
+                    setActiveLoop(null);
+                    activeLoopRef.current = null;
+                    setConnectionState('idle');
+                  }}
+                  className="font-medium text-blue-800 hover:underline whitespace-nowrap"
+                >
+                  Cancel Loop
+                </button>
+              </div>
+            )}
+
             {/* Pre-session workspace configuration strip */}
-            {!isLive && connectionState !== 'evaluating' && (
+            {!isLive && connectionState !== 'evaluating' && !activeLoop && (
               <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPracticeMode('single')}
+                      className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        practiceMode === 'single'
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Single
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPracticeMode('loop')}
+                      className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        practiceMode === 'loop'
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Full Loop
+                    </button>
+                  </div>
+
+                  {practiceMode === 'loop' && (
+                    <>
+                      <select
+                        aria-label="Number of loop rounds"
+                        value={loopCount}
+                        onChange={(e) => setLoopCount(Number(e.target.value))}
+                        className="rounded-lg border border-blue-200 bg-blue-50/50 px-2.5 py-2 text-xs font-medium text-blue-900"
+                      >
+                        {[2, 3, 4, 5].map((n) => (
+                          <option key={n} value={n}>
+                            {n} Rounds
+                          </option>
+                        ))}
+                      </select>
+                      {tailoredPreps.length > 0 && (
+                        <select
+                          aria-label="Loop question source"
+                          value={loopSource}
+                          onChange={(e) => setLoopSource(e.target.value)}
+                          className="max-w-[180px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700"
+                        >
+                          <option value="track">Source: Track Mix</option>
+                          {tailoredPreps.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              Prep: {p.roleTitle || 'Tailored'}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </>
+                  )}
                   <select
                     aria-label="Interview format"
                     value={track}
@@ -1299,11 +1764,13 @@ export default function App() {
                   {!isLive ? (
                     <>
                       <p className="text-xs text-slate-500">
-                        Speak out loud as in a real interview. Pause or interrupt naturally at any point.
+                        {practiceMode === 'loop' && !activeLoop
+                          ? `Runs ${loopCount} sequential live voice rounds with background evaluation and a combined summary.`
+                          : 'Speak out loud as in a real interview. Press M to mute anytime.'}
                       </p>
                       <button
                         type="button"
-                        onClick={startSession}
+                        onClick={handleStartPracticeClick}
                         disabled={connectionState === 'evaluating'}
                         className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap shrink-0"
                       >
@@ -1314,7 +1781,11 @@ export default function App() {
                         )}
                         {connectionState === 'evaluating'
                           ? 'Generating Report…'
-                          : 'Start Voice Interview'}
+                          : activeLoop
+                            ? `Start Round ${activeLoop.currentIndex + 1}`
+                            : practiceMode === 'loop'
+                              ? `Start ${loopCount}-Round Loop`
+                              : 'Start Voice Interview'}
                       </button>
                     </>
                   ) : (
@@ -1373,7 +1844,11 @@ export default function App() {
                         className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
                       >
                         <Square className="h-3.5 w-3.5 fill-current" />
-                        End &amp; Evaluate
+                        {activeLoop && activeLoop.currentIndex < activeLoop.questions.length - 1
+                          ? 'Next Round'
+                          : activeLoop
+                            ? 'Finish Loop'
+                            : 'End & Evaluate'}
                       </button>
                     </>
                   )}
@@ -1502,14 +1977,33 @@ export default function App() {
           />
         )}
 
-        {view === 'history' && (
-          <HistoryView
-            sessions={sessions}
-            onViewReport={(session) => {
-              setActiveReport(session);
+        {view === 'history' && activeLoopSummary && (
+          <LoopSummaryView
+            loop={activeLoopSummary}
+            rounds={activeLoopSummary.roundSessionIds
+              .map((id) => sessions.find((s) => s.id === id))
+              .filter((s): s is SavedSession => Boolean(s))}
+            onBack={() => setActiveLoopSummary(null)}
+            onViewRound={(session) => void openSessionReport(session)}
+            onEnsureFullSession={ensureFullSession}
+            onStartNewLoop={() => {
+              setActiveLoopSummary(null);
+              setActiveReport(null);
+              setPracticeMode('loop');
               setView('practice');
             }}
+          />
+        )}
+
+        {view === 'history' && !activeLoopSummary && (
+          <HistoryView
+            sessions={sessions}
+            loops={loops}
+            onViewReport={(session) => void openSessionReport(session)}
+            onViewLoop={(loop) => setActiveLoopSummary(loop)}
             onDeleteSession={handleDeleteSession}
+            onDeleteLoop={handleDeleteLoop}
+            onEnsureFullSession={ensureFullSession}
             onStartPractice={() => {
               setActiveReport(null);
               setView('practice');
@@ -1518,6 +2012,7 @@ export default function App() {
         )}
 
         {view === 'rubric' && <RubricView />}
+        </Suspense>
       </main>
 
       {keyModalOpen && (
