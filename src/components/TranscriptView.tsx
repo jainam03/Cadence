@@ -94,7 +94,7 @@ export function TranscriptView({
               className={`border-l-2 pl-3 text-sm leading-relaxed ${
                 isInterviewer
                   ? 'border-slate-300 text-slate-600'
-                  : 'border-[#C84B31] text-slate-900'
+                  : 'border-[#0F6E7E] text-slate-900'
               }`}
             >
               {isInterviewer ? entry.text : renderHighlightedText(entry.text)}
@@ -115,7 +115,7 @@ export function TranscriptView({
       {interimCandidate.trim() && (
         <div className="space-y-1 py-3.5">
           <p className="text-xs font-semibold text-slate-800">You…</p>
-          <p className="border-l-2 border-dashed border-[#C84B31] pl-3 text-sm leading-relaxed text-slate-800">
+          <p className="border-l-2 border-dashed border-[#0F6E7E] pl-3 text-sm leading-relaxed text-slate-800">
             {renderHighlightedText(interimCandidate)}
           </p>
         </div>

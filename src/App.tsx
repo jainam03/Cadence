@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
@@ -1167,14 +1167,14 @@ export default function App() {
         text: 'Could you give me one short, directional hint on what to focus on next without giving away the answer?',
       })
     );
-    showToast({ message: 'Hint requested', detail: 'Listening for the coach response…', tone: 'info' }, 2600);
+    showToast({ message: 'Hint requested', detail: 'Listening for the coach responseâ€¦', tone: 'info' }, 2600);
   };
 
   const handleInterruptCoach = () => {
     playerRef.current?.interrupt();
     flushInterviewer();
     setConnectionState('listening');
-    showToast({ message: 'Coach paused — go ahead and speak', tone: 'info' }, 2400);
+    showToast({ message: 'Coach paused â€” go ahead and speak', tone: 'info' }, 2400);
   };
 
   const pickNextQuestion = (preferredTrack?: InterviewTrack) => {
@@ -1195,7 +1195,7 @@ export default function App() {
       showToast(
         {
           message: `Loaded: ${next.title}`,
-          detail: `${TRACK_LABELS[next.track]} · ${LEVEL_LABELS[next.level]}`,
+          detail: `${TRACK_LABELS[next.track]} Â· ${LEVEL_LABELS[next.level]}`,
           tone: 'info',
           actionLabel: 'Undo',
           onAction: () => {
@@ -1379,7 +1379,7 @@ export default function App() {
     switch (connectionState) {
       case 'connecting':
         return {
-          label: 'Connecting live voice…',
+          label: 'Connecting live voiceâ€¦',
           tone: 'text-slate-600',
           icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />,
         };
@@ -1403,9 +1403,9 @@ export default function App() {
             };
       case 'evaluating': {
         const phases = [
-          'Analyzing transcript…',
-          'Scoring structure & depth…',
-          'Finalizing feedback…',
+          'Analyzing transcriptâ€¦',
+          'Scoring structure & depthâ€¦',
+          'Finalizing feedbackâ€¦',
         ];
         return {
           label: phases[Math.min(evalPhase, phases.length - 1)],
@@ -1495,7 +1495,7 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-[#F7F8FA] text-slate-600">
         <div className="flex items-center gap-2.5 text-sm font-medium">
           <Loader2 className="h-4 w-4 animate-spin text-blue-700" />
-          <span>Loading Cadence…</span>
+          <span>Loading Cadenceâ€¦</span>
         </div>
       </div>
     );
@@ -1541,7 +1541,7 @@ export default function App() {
     <div className="cadence-shell min-h-screen">
       <a
         href="#cadence-main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-[#141413] focus:px-4 focus:py-2 focus:text-xs focus:font-medium focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-[#0F1720] focus:px-4 focus:py-2 focus:text-xs focus:font-medium focus:text-white"
       >
         Skip to main content
       </a>
@@ -1556,7 +1556,7 @@ export default function App() {
             className="flex items-center gap-2 font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
             <span className="cadence-brand-mark" aria-hidden="true">C</span>
-            <span className="font-display-serif text-xl font-medium">Cadence</span>
+            <span className="font-display text-lg font-extrabold tracking-tight text-slate-950">Cadence</span>
           </button>
 
           <nav className="hidden items-center gap-6 text-sm font-medium md:flex" aria-label="Main navigation">
@@ -1622,7 +1622,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleEndAndEvaluate}
-                className="inline-flex h-9 items-center gap-2 rounded-md bg-slate-950 px-3.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+                className="cadence-rec-btn h-9 rounded-lg px-3.5 text-xs font-semibold whitespace-nowrap shrink-0"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
                 {activeLoop && activeLoop.currentIndex < activeLoop.questions.length - 1
@@ -1644,7 +1644,7 @@ export default function App() {
                   <Mic className="h-3.5 w-3.5" />
                 )}
                 {connectionState === 'evaluating'
-                  ? 'Evaluating…'
+                  ? 'Evaluatingâ€¦'
                   : activeLoop
                     ? `Start Round ${activeLoop.currentIndex + 1}`
                     : 'Start Session'}
@@ -1792,11 +1792,11 @@ export default function App() {
                   <span className="font-semibold">
                     Round {activeLoop.currentIndex + 1} of {activeLoop.questions.length}
                   </span>
-                  <span aria-hidden="true">·</span>
+                  <span aria-hidden="true">Â·</span>
                   <span>{activeLoop.title}</span>
                   {activeLoop.roundSessions.length > 0 && (
                     <>
-                      <span aria-hidden="true">·</span>
+                      <span aria-hidden="true">Â·</span>
                       <span className="font-medium text-emerald-800">
                         {activeLoop.roundSessions.length} graded
                       </span>
@@ -1804,10 +1804,10 @@ export default function App() {
                   )}
                   {activeLoop.pendingCount > 0 && (
                     <>
-                      <span aria-hidden="true">·</span>
+                      <span aria-hidden="true">Â·</span>
                       <span className="inline-flex items-center gap-1 text-blue-700">
                         <Loader2 className="h-3 w-3 animate-spin" />
-                        Grading {activeLoop.pendingCount} round{activeLoop.pendingCount > 1 ? 's' : ''}…
+                        Grading {activeLoop.pendingCount} round{activeLoop.pendingCount > 1 ? 's' : ''}â€¦
                       </span>
                     </>
                   )}
@@ -2054,19 +2054,19 @@ export default function App() {
                       )}
                       <div>
                         <p className="font-display text-sm font-semibold text-white">
-                          {selectedVoice.label} · Mock Interviewer
+                          {selectedVoice.label} Â· Mock Interviewer
                         </p>
                         <p className="text-xs text-slate-400">
-                          {TRACK_LABELS[track]} · {LEVEL_LABELS[level]} · {selectedQuestion.framework}
+                          {TRACK_LABELS[track]} Â· {LEVEL_LABELS[level]} Â· {selectedQuestion.framework}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex flex-col items-end gap-1.5">
-                      <div className="flex items-center gap-2 font-mono text-xs text-[#C5C2B9] tabular-nums">
+                      <div className="flex items-center gap-2 font-mono text-xs text-[#B6C2CF] tabular-nums">
                         <span>{formatDuration(elapsedSeconds)}</span>
-                        <span aria-hidden="true" className="text-[#6B6860]">/</span>
-                        <span className="text-[#8F8C83]">{formatDuration(selectedQuestion.targetSeconds)} target</span>
+                        <span aria-hidden="true" className="text-[#637384]">/</span>
+                        <span className="text-[#7F8E9E]">{formatDuration(selectedQuestion.targetSeconds)} target</span>
                       </div>
                       <div
                         className="h-1 w-32 overflow-hidden rounded-full bg-white/10"
@@ -2082,10 +2082,10 @@ export default function App() {
                             width: `${Math.min(100, (elapsedSeconds / Math.max(1, selectedQuestion.targetSeconds)) * 100)}%`,
                             backgroundColor:
                               elapsedSeconds > selectedQuestion.targetSeconds
-                                ? '#DF6247'
+                                ? '#3BA3B5'
                                 : elapsedSeconds >= selectedQuestion.targetSeconds * 0.85
-                                  ? '#E2B354'
-                                  : '#4FB38E',
+                                  ? '#D9AE59'
+                                  : '#47B58D',
                           }}
                         />
                       </div>
@@ -2096,17 +2096,17 @@ export default function App() {
                   <div className="space-y-3">
                     <div className="flex items-center gap-2 text-xs text-slate-400">
                       <span>{selectedQuestion.category}</span>
-                      <span aria-hidden="true">·</span>
+                      <span aria-hidden="true">Â·</span>
                       <span>{selectedQuestion.title}</span>
                     </div>
-                    <h1 className="font-display-serif text-2xl font-normal leading-snug tracking-tight text-[#F3F1EC] text-balance md:text-[32px]">
+                    <h1 className="font-display text-2xl font-bold leading-snug tracking-tight text-white text-balance md:text-[30px]">
                       {selectedQuestion.prompt}
                     </h1>
 
                     <button
                       type="button"
                       onClick={() => setShowCues((prev) => !prev)}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E08A77] hover:text-[#F3F1EC]"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6CC1D0] hover:text-[#EEF2F6]"
                     >
                       {showCues ? (
                         <ChevronUp className="h-3.5 w-3.5" />
@@ -2168,7 +2168,7 @@ export default function App() {
                         type="button"
                         onClick={handleStartPracticeClick}
                         disabled={connectionState === 'evaluating'}
-                        className="cadence-primary inline-flex items-center gap-2 rounded-md px-5 py-2.5 text-sm font-medium disabled:opacity-60 whitespace-nowrap shrink-0"
+                        className="cadence-rec-btn h-11 rounded-lg px-5 text-sm font-semibold disabled:opacity-60 whitespace-nowrap shrink-0"
                       >
                         {connectionState === 'evaluating' ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -2176,7 +2176,7 @@ export default function App() {
                           <Mic className="h-4 w-4" />
                         )}
                         {connectionState === 'evaluating'
-                          ? ['Analyzing transcript…', 'Scoring structure…', 'Finalizing feedback…'][
+                          ? ['Analyzing transcriptâ€¦', 'Scoring structureâ€¦', 'Finalizing feedbackâ€¦'][
                               Math.min(evalPhase, 2)
                             ]
                           : activeLoop
@@ -2261,7 +2261,7 @@ export default function App() {
                     <div>
                       <p className="text-[11px] font-medium text-slate-500">Cadence</p>
                       <p className="mt-0.5 font-mono text-xl font-semibold text-slate-900 tabular-nums">
-                        {liveMetrics.wpm > 0 ? liveMetrics.wpm : '—'}
+                        {liveMetrics.wpm > 0 ? liveMetrics.wpm : 'â€”'}
                         {liveMetrics.wpm > 0 && (
                           <span className="ml-1 text-[11px] font-normal text-slate-500">
                             WPM
@@ -2287,11 +2287,11 @@ export default function App() {
                       <div
                         className="absolute inset-y-0 bg-emerald-400/35"
                         style={{ left: '38%', width: '26%' }}
-                        title="Optimal zone: 130–160 WPM"
+                        title="Optimal zone: 130â€“160 WPM"
                       />
                       {liveMetrics.wpm > 0 && (
                         <div
-                          className="absolute top-1/2 h-3.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[#C84B31] transition-all duration-300"
+                          className="absolute top-1/2 h-3.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[#0F6E7E] transition-all duration-300"
                           style={{
                             left: `${Math.min(96, Math.max(4, ((liveMetrics.wpm - 80) / 140) * 100))}%`,
                           }}
@@ -2300,7 +2300,7 @@ export default function App() {
                     </div>
                     <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
                       <span>80</span>
-                      <span className="text-emerald-700">130–160 WPM sweet spot</span>
+                      <span className="text-emerald-700">130â€“160 WPM sweet spot</span>
                       <span>220</span>
                     </div>
                   </div>
@@ -2330,7 +2330,7 @@ export default function App() {
                     disabled={!isLive}
                     placeholder={
                       isLive
-                        ? 'Or type a quick answer or note…'
+                        ? 'Or type a quick answer or noteâ€¦'
                         : 'Start a session to speak or type'
                     }
                     className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 disabled:opacity-60"

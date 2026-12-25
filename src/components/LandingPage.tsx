@@ -1,6 +1,15 @@
 ﻿import { useState } from 'react';
-import { ArrowRight, ArrowUpRight, Check, Menu, X } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  Menu,
+  Mic,
+  Volume2,
+  X,
+} from 'lucide-react';
 import coachPortraitImg from '../assets/images/coach_portrait_1798189164363.jpg';
+import studioDeskImg from '../assets/images/studio_acoustic_desk_1798189166204.jpg';
 import { ThemeToggle } from './ThemeToggle';
 
 interface LandingPageProps {
@@ -16,11 +25,12 @@ const HERO_TRACK_SAMPLES = [
     id: 'behavioral',
     label: 'Behavioral',
     framework: 'STAR Method',
-    target: '2:30',
+    target: '02:30',
+    elapsed: '01:14',
     prompt:
-      'Tell me about a time you disagreed with a teammate or manager on an important decision. How did you handle it, and what happened?',
-    transcriptCoach: 'What data or prototype did you use to bring everyone onto the same page?',
-    transcriptYou: 'I drafted a quick benchmark comparing latency under both approaches...',
+      'Tell me about a time you disagreed with a teammate on an important decision. How did you handle it?',
+    coachLine: 'What data or prototype did you use to bring everyone onto the same page?',
+    youLine: 'I drafted a quick benchmark comparing latency under both approaches...',
     wpm: 142,
     fillers: '0.8',
     score: 88,
@@ -29,11 +39,12 @@ const HERO_TRACK_SAMPLES = [
     id: 'technical',
     label: 'Technical',
     framework: 'Tradeoff Clarity',
-    target: '2:45',
+    target: '02:45',
+    elapsed: '01:38',
     prompt:
-      'Walk me through how you would debug a sudden spike in p99 API latency after a routine deployment.',
-    transcriptCoach: 'Where would you look first to isolate the regression quickly?',
-    transcriptYou: 'I would correlate the deploy timestamp against database query plans and cache hit rates...',
+      'How would you debug a sudden spike in p99 API latency right after a routine deployment?',
+    coachLine: 'Where would you look first to isolate the regression quickly?',
+    youLine: 'I would correlate the deploy timestamp with query plans and cache hit rates...',
     wpm: 148,
     fillers: '0.4',
     score: 91,
@@ -41,61 +52,16 @@ const HERO_TRACK_SAMPLES = [
   {
     id: 'system-design',
     label: 'System Design',
-    framework: 'Scope and Bottlenecks',
-    target: '4:00',
+    framework: 'Scope & Scale',
+    target: '04:00',
+    elapsed: '02:06',
     prompt:
-      'Design a real-time notification system capable of delivering millions of alerts per minute with low delay.',
-    transcriptCoach: 'How do you prevent noisy fan-out from stalling critical alerts?',
-    transcriptYou: 'I would separate priority queues by channel and shard workers by tenant...',
+      'Design a real-time notification system delivering millions of alerts per minute with low delay.',
+    coachLine: 'How do you keep noisy fan-out from stalling critical alerts?',
+    youLine: 'I would separate priority queues by channel and shard workers by tenant...',
     wpm: 136,
     fillers: '1.1',
     score: 85,
-  },
-] as const;
-
-const STEPS = [
-  {
-    step: '1',
-    title: 'Sign in and connect your Gemini key',
-    body: 'Use Google or email to sync your history across devices. Paste your own Gemini API key next—it stays inside your browser.',
-  },
-  {
-    step: '2',
-    title: 'Choose a track, deck, or loop',
-    body: 'Pick from 7 interview tracks, upload a resume and job description, or chain 2 to 5 sequential rounds for realistic stamina.',
-  },
-  {
-    step: '3',
-    title: 'Answer out loud in real time',
-    body: 'Speak naturally with low-latency audio capture and 6 interviewer voices. Interrupt, ask for a hint, and watch live pacing.',
-  },
-  {
-    step: '4',
-    title: 'Read the rubric and re-run',
-    body: 'Review scores across Clarity, Structure, Pacing, and Depth alongside tighter answer rewrites and exportable PDF packets.',
-  },
-] as const;
-
-const PLAYBOOK_ITEMS = [
-  {
-    number: '01',
-    title: 'Fix your pace before polishing wording',
-    body: 'Aim for 130-160 words per minute and keep filler words under 2.0 per minute. Slowing down cuts rambling stories and lifts clarity scores right away.',
-  },
-  {
-    number: '02',
-    title: 'Run a 3-round loop before real calls',
-    body: 'Upload the exact job description and your resume, then run back-to-back rounds without resetting. Sequential questions surface gaps that isolated drills hide.',
-  },
-  {
-    number: '03',
-    title: 'Target one weak rubric pillar at a time',
-    body: 'Compare your transcript side by side with the report rewrite, pick your lowest dimension, and answer the same prompt again focusing only on that fix.',
-  },
-  {
-    number: '04',
-    title: 'Track trends, not single scores',
-    body: 'One hard prompt is noise. Filter your history by track and timeframe to see whether your average score and speaking rate actually move.',
   },
 ] as const;
 
@@ -104,10 +70,10 @@ const TRACK_INDEX = [
     id: 'behavioral',
     name: 'Behavioral',
     framework: 'STAR Method',
-    target: '2:30',
+    target: '02:30',
     focus: 'Conflict, ownership, ambiguity, and leadership stories scored on STAR framing.',
     sample:
-      'Describe a project where the goals or requirements were unclear when you started. How did you create alignment and deliver?',
+      'Describe a project where the goals were unclear when you started. How did you create alignment and deliver?',
     cues: [
       'Define the exact source of ambiguity and constraints',
       'Highlight your personal actions over team actions',
@@ -117,22 +83,22 @@ const TRACK_INDEX = [
   {
     id: 'technical',
     name: 'Technical',
-    framework: 'Problem and Tradeoff',
-    target: '2:45',
+    framework: 'Problem & Tradeoff',
+    target: '02:45',
     focus: 'Core engineering concepts, debugging walkthroughs, and concise tradeoff explanations.',
     sample:
       'Explain how you would investigate a memory leak in a production service without taking it offline.',
     cues: [
       'Establish baseline signals and reproduction scope',
       'Articulate clear tradeoffs for each diagnostic step',
-      'Propose a safe mitigation before root-cause fix',
+      'Propose a safe mitigation before the root-cause fix',
     ],
   },
   {
     id: 'system-design',
     name: 'System Design',
-    framework: 'Scope and Scale',
-    target: '4:00',
+    framework: 'Scope & Scale',
+    target: '04:00',
     focus: 'Architecture scoping, bottlenecks, data flow, and scaling decisions under follow-ups.',
     sample:
       'How would you architect a collaborative document editor that handles concurrent edits offline and online?',
@@ -146,7 +112,7 @@ const TRACK_INDEX = [
     id: 'situational',
     name: 'Situational',
     framework: 'Decision Framing',
-    target: '2:30',
+    target: '02:30',
     focus: 'Judgment calls, shifting priorities, and stakeholder alignment in real scenarios.',
     sample:
       'A critical launch is two days away and QA uncovers a medium-severity bug affecting 5% of users. What do you do?',
@@ -160,7 +126,7 @@ const TRACK_INDEX = [
     id: 'case-based',
     name: 'Case-Based',
     framework: 'Hypothesis Tree',
-    target: '3:30',
+    target: '03:30',
     focus: 'Structured business diagnosis, hypothesis trees, and recommendation synthesis.',
     sample:
       'A subscription SaaS product saw trial-to-paid conversion drop 18% this quarter. How do you diagnose it?',
@@ -174,10 +140,10 @@ const TRACK_INDEX = [
     id: 'guesstimate',
     name: 'Guesstimate',
     framework: 'Top-Down Math',
-    target: '2:30',
+    target: '02:30',
     focus: 'Clear assumptions, top-down math, and verbal sanity checks without long silences.',
     sample:
-      'Estimate how many coffee cups are used daily across a major metro city of 5 million people.',
+      'Estimate how many coffee cups are used daily across a metro city of 5 million people.',
     cues: [
       'State every assumption clearly out loud',
       'Round numbers sensibly and narrate the math step by step',
@@ -187,11 +153,11 @@ const TRACK_INDEX = [
   {
     id: 'resume-deep-dive',
     name: 'Resume Deep-Dive',
-    framework: 'Impact and Decisions',
-    target: '3:00',
+    framework: 'Impact & Decisions',
+    target: '03:00',
     focus: 'Probing follow-ups on your past projects, metrics, decisions, and role transitions.',
     sample:
-      'Pick the project on your resume you are proudest of. What key tradeoff did you make that you would revisit today?',
+      'Pick the project on your resume you are proudest of. What key tradeoff would you revisit today?',
     cues: [
       'Lead with context and the problem you owned',
       'Quantify the before-and-after impact honestly',
@@ -203,8 +169,8 @@ const TRACK_INDEX = [
 const VOICES = ['Zephyr', 'Kore', 'Charon', 'Aoede', 'Puck', 'Fenrir'] as const;
 
 const WAVE_BARS = [
-  0.34, 0.56, 0.42, 0.78, 0.62, 0.94, 0.58, 0.85, 1.0, 0.74, 0.92, 0.68, 0.82,
-  0.54, 0.76, 0.96, 0.64, 0.88, 0.52, 0.72, 0.46, 0.64, 0.38, 0.5,
+  0.26, 0.42, 0.34, 0.68, 0.52, 0.94, 0.62, 0.88, 1.0, 0.72, 0.9, 0.58, 0.84,
+  0.48, 0.76, 0.96, 0.64, 0.86, 0.54, 0.7, 0.44, 0.6, 0.36, 0.46, 0.3, 0.42,
 ];
 
 export function LandingPage({
@@ -213,8 +179,9 @@ export function LandingPage({
   onOpenLegal,
 }: LandingPageProps) {
   const [coachImgFailed, setCoachImgFailed] = useState(false);
+  const [deskImgFailed, setDeskImgFailed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [previewMode, setPreviewMode] = useState<PreviewMode>('speaking');
+  const [previewMode, setPreviewMode] = useState<PreviewMode>('listening');
   const [previewTrackIdx, setPreviewTrackIdx] = useState(0);
   const [selectedTrackId, setSelectedTrackId] = useState<string>(TRACK_INDEX[0].id);
   const [demoRounds, setDemoRounds] = useState(3);
@@ -232,56 +199,41 @@ export function LandingPage({
     <div className="cadence-shell min-h-screen">
       <header className="cadence-header sticky top-0 z-40 border-b">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-6">
-          <a
-            href="#top"
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
-          >
+          <a href="#top" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
             <span className="cadence-brand-mark" aria-hidden="true">C</span>
-            <span className="font-display-serif text-xl font-medium tracking-tight text-slate-950">
+            <span className="font-display text-lg font-extrabold tracking-tight text-slate-950">
               Cadence
             </span>
           </a>
 
-          <nav
-            aria-label="Primary"
-            className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex"
-          >
-            <a href="#how-it-works" className="transition-colors hover:text-slate-950">
-              How it works
-            </a>
-            <a href="#studio" className="transition-colors hover:text-slate-950">
-              Studio
-            </a>
-            <a href="#tracks" className="transition-colors hover:text-slate-950">
-              Tracks
-            </a>
-            <a href="#playbook" className="transition-colors hover:text-slate-950">
-              Playbook
-            </a>
+          <nav aria-label="Primary" className="hidden items-center gap-1 text-sm md:flex">
+            <a href="#studio" className="cadence-nav-item">Studio</a>
+            <a href="#tracks" className="cadence-nav-item">Tracks</a>
+            <a href="#how-it-works" className="cadence-nav-item">How it works</a>
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <ThemeToggle compact />
             <button
               type="button"
               onClick={onStartSignin}
-              className="hidden rounded-md px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 sm:inline-flex whitespace-nowrap shrink-0"
+              className="cadence-secondary hidden h-9 items-center rounded-lg px-3.5 text-sm font-medium sm:inline-flex whitespace-nowrap shrink-0"
             >
               Sign in
             </button>
             <button
               type="button"
               onClick={onStartSignup}
-              className="cadence-primary inline-flex items-center gap-1.5 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap shrink-0"
+              className="cadence-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold whitespace-nowrap shrink-0"
             >
-              Start practicing
+              Start free
             </button>
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={mobileMenuOpen}
-              className="cadence-theme-toggle inline-flex h-9 w-9 items-center justify-center rounded-md md:hidden"
+              className="cadence-theme-toggle inline-flex h-9 w-9 items-center justify-center rounded-lg md:hidden"
             >
               {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
@@ -289,32 +241,20 @@ export function LandingPage({
         </div>
 
         {mobileMenuOpen && (
-          <nav
-            aria-label="Mobile"
-            className="border-t border-slate-200 bg-white px-6 py-4 md:hidden"
-          >
-            <div className="flex flex-col gap-3 text-sm font-medium text-slate-700">
-              <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)} className="py-1">
-                How it works
-              </a>
-              <a href="#studio" onClick={() => setMobileMenuOpen(false)} className="py-1">
-                Studio
-              </a>
-              <a href="#tracks" onClick={() => setMobileMenuOpen(false)} className="py-1">
-                Tracks
-              </a>
-              <a href="#playbook" onClick={() => setMobileMenuOpen(false)} className="py-1">
-                Playbook
-              </a>
+          <nav aria-label="Mobile" className="border-t border-slate-200 bg-white px-6 py-4 md:hidden">
+            <div className="flex flex-col gap-3 text-sm font-medium text-slate-800">
+              <a href="#studio" onClick={() => setMobileMenuOpen(false)}>Studio</a>
+              <a href="#tracks" onClick={() => setMobileMenuOpen(false)}>Tracks</a>
+              <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)}>How it works</a>
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   onStartSignin();
                 }}
-                className="border-t border-slate-200 pt-3 text-left text-slate-900"
+                className="border-t border-slate-200 pt-3 text-left font-semibold"
               >
-                Sign in to an existing account
+                Sign in
               </button>
             </div>
           </nav>
@@ -322,438 +262,441 @@ export function LandingPage({
       </header>
 
       <main id="top">
-        {/* Hero — Open Editorial Split + Real Interactive Broadcast Booth */}
-        <section className="mx-auto max-w-6xl px-6 pb-20 pt-14 sm:pt-20 lg:pb-28">
-          <div className="grid gap-12 lg:grid-cols-12 lg:items-center lg:gap-14">
-            <div className="lg:col-span-6">
-              <p className="text-sm font-medium text-slate-600">
-                Live voice mock-interview coach
-              </p>
-
+        {/* Hero — Bold Audio Instrument Stage */}
+        <section className="mx-auto max-w-6xl px-6 pb-20 pt-14 sm:pt-20 lg:pb-24">
+          <div className="grid gap-12 lg:grid-cols-12 lg:items-center lg:gap-12">
+            <div className="lg:col-span-5">
               <h1
-                className="mt-4 font-display-serif font-medium tracking-[-0.025em] text-slate-950 text-balance"
-                style={{ fontSize: 'clamp(2.65rem, 4.8vw, 4.25rem)', lineHeight: 1.04 }}
+                className="font-display font-extrabold tracking-[-0.035em] text-slate-950 text-balance"
+                style={{ fontSize: 'clamp(2.6rem, 4.9vw, 4.15rem)', lineHeight: 1.03 }}
               >
-                Practice interviews out loud. Hear what needs work.
+                Speak better in interviews.
               </h1>
 
-              <p className="mt-6 max-w-lg text-base leading-relaxed text-slate-600 sm:text-[17px]">
-                Speak through behavioral, technical, and system design questions with live pacing and filler detection, resume-matched decks, and structured rubric reports.
+              <p className="mt-5 text-base leading-relaxed text-slate-600 sm:text-lg">
+                Real-time voice mock interviews that measure your pace, catch filler words as you speak, and score every answer with a structured rubric.
               </p>
 
-              <div className="mt-9 flex flex-wrap items-center gap-3">
+              <div className="mt-8 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={onStartSignup}
-                  className="cadence-primary inline-flex items-center gap-2 rounded-md px-5 py-3 text-sm font-medium"
+                  className="cadence-rec-btn h-12 rounded-lg px-5 text-sm font-semibold"
                 >
-                  Create free account
-                  <ArrowRight className="h-4 w-4" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-white" aria-hidden="true" />
+                  Start a live session
                 </button>
                 <a
                   href="#tracks"
-                  className="cadence-secondary inline-flex items-center rounded-md px-5 py-3 text-sm font-medium"
+                  className="cadence-secondary inline-flex h-12 items-center gap-2 rounded-lg px-5 text-sm font-semibold"
                 >
-                  Browse 7 tracks
+                  Explore tracks
+                  <ArrowRight className="h-4 w-4" />
                 </a>
               </div>
 
-              <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-slate-200 pt-6 text-sm text-slate-600">
-                <span>
-                  <strong className="font-mono font-medium text-slate-950">7</strong> tracks
-                </span>
-                <span>
-                  <strong className="font-mono font-medium text-slate-950">6</strong> voices
-                </span>
-                <span>
-                  <strong className="font-mono font-medium text-slate-950">4</strong> levels
-                </span>
-                <span>Bring your own Gemini key</span>
+              <div className="mt-10 grid grid-cols-3 gap-4 border-t border-slate-200 pt-6">
+                <div>
+                  <p className="font-mono text-2xl font-semibold text-slate-950 tabular-nums">7</p>
+                  <p className="text-xs font-medium text-slate-500">Tracks</p>
+                </div>
+                <div>
+                  <p className="font-mono text-2xl font-semibold text-slate-950 tabular-nums">6</p>
+                  <p className="text-xs font-medium text-slate-500">Voices</p>
+                </div>
+                <div>
+                  <p className="font-mono text-2xl font-semibold text-slate-950 tabular-nums">2-5</p>
+                  <p className="text-xs font-medium text-slate-500">Loop rounds</p>
+                </div>
               </div>
             </div>
 
-            {/* Interactive Broadcast Booth Preview */}
-            <div className="lg:col-span-6">
+            {/* Tactile Hardware Voice Console Preview */}
+            <div className="lg:col-span-7">
               <div
-                className="cadence-studio rounded-xl p-6 sm:p-7"
+                className="cadence-studio overflow-hidden rounded-2xl"
                 data-state={previewMode === 'scored' ? 'idle' : previewMode}
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-                  <div className="flex items-center gap-3">
-                    {!coachImgFailed ? (
-                      <img
-                        src={coachPortraitImg}
-                        alt="Interview coach portrait"
-                        referrerPolicy="no-referrer"
-                        onError={() => setCoachImgFailed(true)}
-                        className="h-9 w-9 rounded-md border border-white/15 object-cover object-top"
-                      />
-                    ) : (
-                      <span className="inline-grid h-9 w-9 place-items-center rounded-md bg-white/10 text-xs font-medium text-white">
-                        Z
-                      </span>
-                    )}
-                    <div>
-                      <p className="text-sm font-medium text-[#F3F1EC]">Zephyr</p>
-                      <p className="text-xs text-[#9C9990]">
-                        {activeSample.framework} ·{' '}
-                        <span className="font-mono">{activeSample.target}</span> target
-                      </p>
-                    </div>
+                {/* Console Top Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-white/[0.03] px-5 py-3.5 sm:px-6">
+                  <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
+                    {HERO_TRACK_SAMPLES.map((sample, idx) => (
+                      <button
+                        key={sample.id}
+                        type="button"
+                        onClick={() => setPreviewTrackIdx(idx)}
+                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          previewTrackIdx === idx
+                            ? 'bg-white text-[#0A0F14]'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {sample.label}
+                      </button>
+                    ))}
                   </div>
 
-                  <span className="inline-flex items-center gap-2 text-xs font-medium text-[#D6D3CB]">
+                  <div className="flex items-center gap-2 font-mono text-xs tabular-nums text-slate-300">
                     <span
                       className="h-2 w-2 rounded-full"
                       style={{
                         backgroundColor:
                           previewMode === 'listening'
-                            ? '#3CA37D'
+                            ? '#2DD4A0'
                             : previewMode === 'speaking'
-                              ? '#DF6247'
-                              : '#8F8C83',
+                              ? '#22C3D6'
+                              : '#64748B',
                       }}
                     />
-                    {previewMode === 'speaking'
-                      ? 'Coach speaking'
-                      : previewMode === 'listening'
-                        ? 'Your turn'
-                        : 'Report ready'}
-                  </span>
-                </div>
-
-                {/* Track underline switcher */}
-                <div className="mt-4 flex items-center gap-5 border-b border-white/10 text-xs">
-                  {HERO_TRACK_SAMPLES.map((sample, idx) => (
-                    <button
-                      key={sample.id}
-                      type="button"
-                      onClick={() => setPreviewTrackIdx(idx)}
-                      className={`border-b-2 pb-2.5 font-medium transition-colors ${
-                        previewTrackIdx === idx
-                          ? 'border-[#DF6247] text-[#F3F1EC]'
-                          : 'border-transparent text-[#8F8C83] hover:text-[#D6D3CB]'
-                      }`}
-                    >
-                      {sample.label}
-                    </button>
-                  ))}
-                </div>
-
-                <p className="mt-5 font-display-serif text-xl font-normal leading-snug text-[#F3F1EC]">
-                  &ldquo;{activeSample.prompt}&rdquo;
-                </p>
-
-                {/* Waveform readout */}
-                <div className="mt-6 border-y border-white/10 py-5">
-                  <div className="flex h-12 items-center justify-between gap-1.5" aria-hidden="true">
-                    {WAVE_BARS.map((peak, idx) => {
-                      const heightPct =
-                        previewMode === 'scored'
-                          ? 20 + Math.round(peak * 32)
-                          : 26 + Math.round(peak * 72);
-                      const barColor =
-                        previewMode === 'listening'
-                          ? '#4FB38E'
-                          : previewMode === 'speaking'
-                            ? '#DF6247'
-                            : '#7A7770';
-                      return (
-                        <span
-                          key={idx}
-                          className="cadence-wave-bar w-full max-w-[4px] rounded-sm"
-                          style={{
-                            height: `${heightPct}%`,
-                            backgroundColor: barColor,
-                            ['--wave-dur' as string]: `${
-                              previewMode === 'scored' ? 2.6 : 0.78 + (idx % 5) * 0.16
-                            }s`,
-                            ['--wave-delay' as string]: `${(idx % 7) * 0.08}s`,
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-
-                  <p className="mt-4 text-xs leading-relaxed text-[#C5C2B9]">
-                    {previewMode === 'speaking' ? (
-                      <>
-                        <span className="font-medium text-[#F3F1EC]">Coach: </span>
-                        {activeSample.transcriptCoach}
-                      </>
-                    ) : previewMode === 'listening' ? (
-                      <>
-                        <span className="font-medium text-[#4FB38E]">You: </span>
-                        {activeSample.transcriptYou}
-                      </>
-                    ) : (
-                      <>
-                        <span className="font-medium text-[#F3F1EC]">Rubric: </span>
-                        Clear framing, concrete tradeoff, concise result —{' '}
-                        <span className="font-mono text-[#F3F1EC]">{activeSample.score}/100</span>
-                      </>
-                    )}
-                  </p>
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-1 rounded-md border border-white/10 p-0.5 text-xs">
-                    {(
-                      [
-                        { id: 'speaking', label: 'Coach' },
-                        { id: 'listening', label: 'You' },
-                        { id: 'scored', label: 'Report' },
-                      ] as const
-                    ).map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setPreviewMode(tab.id)}
-                        className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                          previewMode === tab.id
-                            ? 'bg-white/12 text-[#F3F1EC]'
-                            : 'text-[#8F8C83] hover:text-[#D6D3CB]'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex items-center gap-4 font-mono text-xs tabular-nums text-[#C5C2B9]">
-                    <span>
-                      {activeSample.wpm} <span className="text-[#7A7770]">WPM</span>
-                    </span>
-                    <span>
-                      {activeSample.fillers} <span className="text-[#7A7770]">fillers/m</span>
-                    </span>
+                    <span>{activeSample.elapsed}</span>
+                    <span className="text-slate-600">/</span>
+                    <span className="text-slate-500">{activeSample.target}</span>
                   </div>
                 </div>
-              </div>
-              <p className="mt-3 text-right text-xs text-slate-500">
-                Interactive sample preview — switch tracks or playback states above.
-              </p>
-            </div>
-          </div>
-        </section>
-        {/* How it works — open hairline columns, no box soup */}
-        <section id="how-it-works" className="border-t border-slate-200 py-20 lg:py-24">
-          <div className="mx-auto max-w-6xl px-6">
-            <div className="max-w-xl">
-              <h2 className="font-display-serif text-3xl font-medium tracking-tight text-slate-950 sm:text-4xl">
-                Four steps from sign-in to scored feedback.
-              </h2>
-              <p className="mt-3 text-base leading-relaxed text-slate-600">
-                No subscription tier and no typing drills. Connect a Gemini API key once and start speaking.
-              </p>
-            </div>
 
-            <div className="mt-14 grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
-              {STEPS.map((item) => (
-                <article key={item.step} className="border-t border-slate-300 pt-5">
-                  <span className="font-mono text-xs font-medium text-slate-500">
-                    {item.step}
-                  </span>
-                  <h3 className="mt-3 text-base font-semibold leading-snug text-slate-950">
-                    {item.title}
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                    {item.body}
-                  </p>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Studio Capabilities — asymmetric editorial bands */}
-        <section id="studio" className="border-t border-slate-200 bg-white py-20 lg:py-24">
-          <div className="mx-auto max-w-6xl px-6">
-            <div className="max-w-xl">
-              <h2 className="font-display-serif text-3xl font-medium tracking-tight text-slate-950 sm:text-4xl">
-                Built around how spoken interviews actually go.
-              </h2>
-              <p className="mt-3 text-base leading-relaxed text-slate-600">
-                Live voice conversation paired with objective pacing metrics and reports you can revisit before the real call.
-              </p>
-            </div>
-
-            <div className="mt-14 space-y-16">
-              {/* Row 1: Voice Studio + Coach photo */}
-              <div className="grid gap-10 border-t border-slate-200 pt-10 lg:grid-cols-12 lg:items-center">
-                <div className="lg:col-span-6">
-                  <h3 className="text-xl font-semibold tracking-tight text-slate-950">
-                    Low-latency voice studio with 6 voices
-                  </h3>
-                  <p className="mt-3 max-w-md text-sm leading-relaxed text-slate-600">
-                    Off-main-thread AudioWorklet capture keeps turn-taking natural. Think out loud, interrupt the interviewer mid-sentence, ask for a hint when stuck, and respond to real follow-ups.
-                  </p>
-                  <p className="mt-5 text-xs text-slate-500">
-                    Voices: <span className="font-medium text-slate-800">{VOICES.join(', ')}</span>
-                  </p>
-                </div>
-                <div className="lg:col-span-6">
-                  <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                {/* Console Body */}
+                <div className="p-6 sm:p-7">
+                  <div className="flex items-center gap-3">
                     {!coachImgFailed ? (
                       <img
                         src={coachPortraitImg}
-                        alt="Calm interviewer listening in a quiet studio"
+                        alt="Cadence voice coach"
                         referrerPolicy="no-referrer"
                         onError={() => setCoachImgFailed(true)}
-                        className="h-64 w-full object-cover object-top sm:h-72"
+                        className="h-10 w-10 rounded-full border border-white/20 object-cover object-top"
                       />
                     ) : (
-                      <div className="flex h-64 items-center justify-center text-sm text-slate-500">
-                        Live Voice Studio
-                      </div>
+                      <span className="inline-grid h-10 w-10 place-items-center rounded-full bg-white/10 text-xs font-bold text-white">
+                        Z
+                      </span>
                     )}
+                    <div>
+                      <p className="text-sm font-semibold text-white">Zephyr · Mock Interviewer</p>
+                      <p className="text-xs text-slate-400">{activeSample.framework}</p>
+                    </div>
                   </div>
-                </div>
-              </div>
 
-              {/* Row 2: Mock Loops + JD Prep side by side on open rules */}
-              <div className="grid gap-12 border-t border-slate-200 pt-10 md:grid-cols-2">
-                <div>
-                  <h3 className="text-xl font-semibold tracking-tight text-slate-950">
-                    Full loops of 2 to 5 rounds
-                  </h3>
-                  <p className="mt-3 text-sm leading-relaxed text-slate-600">
-                    Run sequential rounds from a track mix or a tailored JD deck. Completed rounds evaluate in the background while you keep going, ending with a combined packet.
+                  <p className="mt-5 font-display text-xl font-bold leading-snug tracking-tight text-white sm:text-2xl">
+                    &ldquo;{activeSample.prompt}&rdquo;
                   </p>
 
-                  <div className="mt-6">
-                    <div className="flex items-center justify-between text-xs text-slate-600">
-                      <span>Preview round count</span>
-                      <div className="flex items-center gap-1">
-                        {[2, 3, 4, 5].map((n) => (
-                          <button
-                            key={n}
-                            type="button"
-                            onClick={() => setDemoRounds(n)}
-                            className={`h-7 w-7 rounded font-mono text-xs font-medium transition-colors ${
-                              demoRounds === n
-                                ? 'bg-slate-900 text-white'
-                                : 'border border-slate-200 text-slate-600 hover:border-slate-400'
-                            }`}
-                          >
-                            {n}
-                          </button>
-                        ))}
-                      </div>
+                  {/* Hardware VU Waveform Meter */}
+                  <div className="mt-6 rounded-xl border border-white/10 bg-black/35 px-4 pb-4 pt-3">
+                    {/* Analog time ticks */}
+                    <div className="mb-3 flex items-center justify-between font-mono text-[10px] text-slate-500" aria-hidden="true">
+                      <span>-24dB</span>
+                      <span>-12dB</span>
+                      <span>0dB</span>
+                      <span>-12dB</span>
+                      <span>-24dB</span>
                     </div>
-                    <div className="mt-3 flex gap-1.5">
-                      {Array.from({ length: demoRounds }).map((_, idx) => (
-                        <div key={idx} className="flex-1 space-y-1">
-                          <div
-                            className="h-1.5 rounded-sm"
+
+                    <div className="flex h-16 items-center justify-between gap-1" aria-hidden="true">
+                      {WAVE_BARS.map((peak, idx) => {
+                        const heightPct =
+                          previewMode === 'scored'
+                            ? 18 + Math.round(peak * 32)
+                            : 24 + Math.round(peak * 74);
+                        const barColor =
+                          previewMode === 'listening'
+                            ? '#2DD4A0'
+                            : previewMode === 'speaking'
+                              ? '#22C3D6'
+                              : '#64748B';
+                        return (
+                          <span
+                            key={idx}
+                            className="cadence-wave-bar w-full max-w-[5px] rounded-full"
                             style={{
-                              backgroundColor:
-                                idx === 0
-                                  ? 'var(--good)'
-                                  : idx === 1
-                                    ? 'var(--accent)'
-                                    : 'var(--rule-strong)',
+                              height: `${heightPct}%`,
+                              backgroundColor: barColor,
+                              ['--wave-dur' as string]: `${
+                                previewMode === 'scored' ? 2.5 : 0.72 + (idx % 5) * 0.14
+                              }s`,
+                              ['--wave-delay' as string]: `${(idx % 7) * 0.08}s`,
                             }}
                           />
-                          <p className="font-mono text-[10px] text-slate-500">R{idx + 1}</p>
-                        </div>
-                      ))}
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-3 text-xs">
+                      <p className="truncate text-slate-300">
+                        {previewMode === 'speaking' ? (
+                          <>
+                            <span className="font-semibold text-[#22C3D6]">Coach: </span>
+                            {activeSample.coachLine}
+                          </>
+                        ) : previewMode === 'listening' ? (
+                          <>
+                            <span className="font-semibold text-[#2DD4A0]">You: </span>
+                            {activeSample.youLine}
+                          </>
+                        ) : (
+                          <>
+                            <span className="font-semibold text-white">Score: </span>
+                            Clear framing, concise tradeoff, strong outcome
+                          </>
+                        )}
+                      </p>
+                      <span className="font-mono font-semibold text-white tabular-nums shrink-0">
+                        {previewMode === 'scored' ? `${activeSample.score}/100` : `${activeSample.wpm} WPM`}
+                      </span>
                     </div>
                   </div>
-                </div>
 
-                <div>
-                  <h3 className="text-xl font-semibold tracking-tight text-slate-950">
-                    Resume and job-description decks
-                  </h3>
-                  <p className="mt-3 text-sm leading-relaxed text-slate-600">
-                    Upload your resume alongside a target job description. Cadence parses both in memory, surfaces likely skill gaps, and builds a tailored question deck saved to your account.
-                  </p>
-                  <p className="mt-6 border-t border-slate-200 pt-4 text-xs text-slate-500">
-                    PDF and Word (.docx) files are parsed in memory up to 5 MB and never stored as raw uploads.
-                  </p>
-                </div>
-              </div>
-
-              {/* Row 3: Progress Chart */}
-              <div className="grid gap-10 border-t border-slate-200 pt-10 lg:grid-cols-12 lg:items-center">
-                <div className="lg:col-span-5">
-                  <h3 className="text-xl font-semibold tracking-tight text-slate-950">
-                    Measured pacing and score history
-                  </h3>
-                  <p className="mt-3 text-sm leading-relaxed text-slate-600">
-                    Filter past sessions by track, timeframe, or keyword. Watch rubric scores across Clarity, Structure, Pacing, and Depth alongside your speaking rate against the 130-160 WPM target zone.
-                  </p>
-                </div>
-                <div className="lg:col-span-7">
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-5">
-                    <div className="mb-3 flex items-center justify-between text-xs text-slate-500">
-                      <span>Sample score trajectory</span>
-                      <span className="font-mono text-slate-700">130-160 WPM band</span>
+                  {/* Tactile Control Deck */}
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMode('listening')}
+                        className={`inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-all ${
+                          previewMode === 'listening'
+                            ? 'bg-[#2DD4A0] text-[#0A0F14]'
+                            : 'cadence-studio-btn'
+                        }`}
+                      >
+                        <Mic className="h-3.5 w-3.5" />
+                        Your turn
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMode('speaking')}
+                        className={`inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-all ${
+                          previewMode === 'speaking'
+                            ? 'bg-[#22C3D6] text-[#0A0F14]'
+                            : 'cadence-studio-btn'
+                        }`}
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                        Coach
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMode('scored')}
+                        className={`inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-all ${
+                          previewMode === 'scored'
+                            ? 'bg-white text-[#0A0F14]'
+                            : 'cadence-studio-btn'
+                        }`}
+                      >
+                        Report
+                      </button>
                     </div>
-                    <svg
-                      viewBox="0 0 420 96"
-                      className="h-24 w-full overflow-visible"
-                      role="img"
-                      aria-label="Sample upward interview score trajectory across a target band"
-                    >
-                      <rect x="0" y="24" width="420" height="30" fill="#1F6F54" fillOpacity="0.1" />
-                      <line x1="0" y1="24" x2="420" y2="24" stroke="#9A968E" strokeDasharray="3 4" strokeWidth="0.8" />
-                      <line x1="0" y1="54" x2="420" y2="54" stroke="#9A968E" strokeDasharray="3 4" strokeWidth="0.8" />
-                      <path
-                        d="M 8 76 L 76 64 L 144 66 L 212 49 L 280 41 L 348 33 L 412 22"
-                        fill="none"
-                        stroke="#C84B31"
-                        strokeWidth="2.2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      {[
-                        [8, 76],
-                        [76, 64],
-                        [144, 66],
-                        [212, 49],
-                        [280, 41],
-                        [348, 33],
-                        [412, 22],
-                      ].map(([cx, cy], idx) => (
-                        <circle
-                          key={idx}
-                          cx={cx}
-                          cy={cy}
-                          r={idx === 6 ? 4.2 : 3}
-                          fill={idx === 6 ? '#C84B31' : '#FFFFFF'}
-                          stroke="#C84B31"
-                          strokeWidth="1.8"
-                        />
-                      ))}
-                    </svg>
+
+                    <span className="font-mono text-xs text-slate-400 tabular-nums">
+                      Fillers: <strong className="text-white">{activeSample.fillers}/m</strong>
+                    </span>
                   </div>
                 </div>
               </div>
             </div>
           </div>
         </section>
-
-        {/* Interactive Track Explorer — clean list + single open detail pane */}
-        <section id="tracks" className="border-t border-slate-200 py-20 lg:py-24">
+        {/* Studio Capabilities — Crisp High-Contrast Cards & Real Studio Photography */}
+        <section id="studio" className="border-t border-slate-200 py-20 lg:py-24">
           <div className="mx-auto max-w-6xl px-6">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-              <div>
-                <h2 className="font-display-serif text-3xl font-medium tracking-tight text-slate-950 sm:text-4xl">
-                  7 tracks across 4 levels.
-                </h2>
-                <p className="mt-2 text-sm text-slate-600">
-                  Select a track to inspect a sample prompt and what interviewers listen for.
-                </p>
-              </div>
-              <p className="text-xs text-slate-500">
-                Levels: <span className="font-medium text-slate-800">Entry · Mid · Senior · Staff</span>
+            <div className="max-w-2xl">
+              <h2 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl">
+                Built like a real voice studio.
+              </h2>
+              <p className="mt-3 text-base leading-relaxed text-slate-600">
+                Every control is tuned for speaking out loud—low-latency turn taking, live pacing feedback, and structured reports you can actually learn from.
               </p>
             </div>
 
-            <div className="mt-10 grid gap-10 lg:grid-cols-12 lg:items-start">
-              <div className="divide-y divide-slate-200 border-y border-slate-200 lg:col-span-4">
+            <div className="mt-12 grid gap-5 lg:grid-cols-12">
+              {/* Feature 1: Studio Desk Photo */}
+              <article className="cadence-surface overflow-hidden rounded-2xl lg:col-span-7">
+                <div className="grid h-full sm:grid-cols-12">
+                  <div className="flex flex-col justify-between p-7 sm:col-span-6">
+                    <div>
+                      <h3 className="font-display text-xl font-bold text-slate-950">
+                        Low-latency live voice
+                      </h3>
+                      <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+                        Speak naturally without robotic pauses. Interrupt the interviewer, ask for a directional hint, and answer live follow-up questions with 6 distinct voices.
+                      </p>
+                    </div>
+                    <div className="mt-6 flex flex-wrap gap-1.5 border-t border-slate-200 pt-4">
+                      {VOICES.map((voice) => (
+                        <span
+                          key={voice}
+                          className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] font-medium text-slate-700"
+                        >
+                          {voice}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="relative min-h-[240px] bg-[#0C1015] sm:col-span-6">
+                    {!deskImgFailed ? (
+                      <img
+                        src={studioDeskImg}
+                        alt="Minimalist acoustic interview desk with broadcast microphone"
+                        referrerPolicy="no-referrer"
+                        onError={() => setDeskImgFailed(true)}
+                        className="absolute inset-0 h-full w-full object-cover object-center"
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                        Voice Studio
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </article>
+
+              {/* Feature 2: Multi-Round Loops */}
+              <article className="cadence-surface flex flex-col justify-between rounded-2xl p-7 lg:col-span-5">
+                <div>
+                  <h3 className="font-display text-xl font-bold text-slate-950">
+                    2 to 5 round mock loops
+                  </h3>
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+                    Chain rounds from a track mix or tailored JD deck. Completed rounds evaluate in the background while you keep moving, finishing with a combined PDF packet.
+                  </p>
+                </div>
+
+                <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex items-center justify-between text-xs font-medium text-slate-700">
+                    <span>Loop length</span>
+                    <div className="flex items-center gap-1">
+                      {[2, 3, 4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setDemoRounds(n)}
+                          className={`h-7 w-7 rounded-md font-mono text-xs font-semibold transition-colors ${
+                            demoRounds === n
+                              ? 'cadence-primary'
+                              : 'border border-slate-300 bg-white text-slate-700 hover:border-slate-500'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-3.5 flex gap-1.5">
+                    {Array.from({ length: demoRounds }).map((_, idx) => (
+                      <div key={idx} className="flex-1 space-y-1">
+                        <div
+                          className="h-2 rounded-sm"
+                          style={{
+                            backgroundColor:
+                              idx === 0
+                                ? '#0F8A5F'
+                                : idx === 1
+                                  ? '#0E7C90'
+                                  : 'var(--rule-strong)',
+                          }}
+                        />
+                        <p className="text-center font-mono text-[10px] font-medium text-slate-500">
+                          R{idx + 1}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </article>
+
+              {/* Feature 3: Resume + JD Prep */}
+              <article className="cadence-surface flex flex-col justify-between rounded-2xl p-7 lg:col-span-5">
+                <div>
+                  <h3 className="font-display text-xl font-bold text-slate-950">
+                    Resume &amp; JD prep decks
+                  </h3>
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+                    Upload your PDF or Word resume alongside a target job description. Cadence highlights skill gaps and builds a custom question deck saved to your account.
+                  </p>
+                </div>
+                <div className="mt-6 flex items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs font-medium text-slate-600">
+                  <span>In-memory parsing</span>
+                  <span className="font-mono text-slate-900">5 MB max</span>
+                </div>
+              </article>
+
+              {/* Feature 4: Progress Trajectory */}
+              <article className="cadence-surface flex flex-col justify-between rounded-2xl p-7 lg:col-span-7">
+                <div>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="font-display text-xl font-bold text-slate-950">
+                      Track pace &amp; clarity over time
+                    </h3>
+                    <span className="font-mono text-xs font-medium text-emerald-700">
+                      130-160 WPM zone
+                    </span>
+                  </div>
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+                    Filter past sessions by track, timeframe, or keyword. Watch Clarity, Structure, Pacing, and Depth climb alongside your speaking rate and filler count.
+                  </p>
+                </div>
+
+                <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <svg
+                    viewBox="0 0 420 88"
+                    className="h-20 w-full overflow-visible"
+                    role="img"
+                    aria-label="Sample upward interview score trajectory across target pacing band"
+                  >
+                    <rect x="0" y="20" width="420" height="28" rx="4" fill="#0F8A5F" fillOpacity="0.12" />
+                    <line x1="0" y1="20" x2="420" y2="20" stroke="#94A3B8" strokeDasharray="3 4" strokeWidth="1" />
+                    <line x1="0" y1="48" x2="420" y2="48" stroke="#94A3B8" strokeDasharray="3 4" strokeWidth="1" />
+                    <path
+                      d="M 8 70 L 76 58 L 144 61 L 212 43 L 280 37 L 348 28 L 412 18"
+                      fill="none"
+                      stroke="#0E7C90"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {[
+                      [8, 70],
+                      [76, 58],
+                      [144, 61],
+                      [212, 43],
+                      [280, 37],
+                      [348, 28],
+                      [412, 18],
+                    ].map(([cx, cy], idx) => (
+                      <circle
+                        key={idx}
+                        cx={cx}
+                        cy={cy}
+                        r={idx === 6 ? 4.5 : 3.2}
+                        fill={idx === 6 ? '#0E7C90' : '#FFFFFF'}
+                        stroke="#0E7C90"
+                        strokeWidth="2"
+                      />
+                    ))}
+                  </svg>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        {/* Interactive 7-Track Explorer */}
+        <section id="tracks" className="border-t border-slate-200 bg-white py-20 lg:py-24">
+          <div className="mx-auto max-w-6xl px-6">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+              <div>
+                <h2 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl">
+                  7 tracks across 4 levels.
+                </h2>
+                <p className="mt-2 text-sm text-slate-600">
+                  Pick any track to preview a real prompt and the rubric cues interviewers listen for.
+                </p>
+              </div>
+              <p className="text-xs font-medium text-slate-500">
+                Entry · Mid · Senior · Staff
+              </p>
+            </div>
+
+            <div className="mt-10 grid gap-6 lg:grid-cols-12 lg:items-start">
+              <div className="flex flex-wrap gap-2 lg:col-span-4 lg:flex-col">
                 {TRACK_INDEX.map((track) => {
                   const active = track.id === activeExplorerTrack.id;
                   return (
@@ -761,52 +704,45 @@ export function LandingPage({
                       key={track.id}
                       type="button"
                       onClick={() => setSelectedTrackId(track.id)}
-                      className={`flex w-full items-center justify-between py-3.5 text-left transition-colors ${
-                        active ? 'text-slate-950' : 'text-slate-600 hover:text-slate-950'
+                      className={`flex items-center justify-between rounded-lg border px-4 py-3 text-left text-sm font-semibold transition-all ${
+                        active
+                          ? 'cadence-primary'
+                          : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-400 hover:bg-white'
                       }`}
                     >
-                      <span className={`text-sm ${active ? 'font-semibold' : 'font-medium'}`}>
-                        {track.name}
-                      </span>
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{
-                          backgroundColor: active ? 'var(--accent)' : 'transparent',
-                        }}
-                      />
+                      <span>{track.name}</span>
+                      <ArrowRight className={`hidden h-4 w-4 lg:block ${active ? 'opacity-100' : 'opacity-30'}`} />
                     </button>
                   );
                 })}
               </div>
 
-              <div key={activeExplorerTrack.id} className="lg:col-span-8">
-                <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-slate-200 pb-4">
-                  <div className="flex flex-wrap items-baseline gap-3">
-                    <h3 className="font-display-serif text-2xl font-medium text-slate-950">
+              <div key={activeExplorerTrack.id} className="cadence-surface rounded-2xl p-7 sm:p-8 lg:col-span-8">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+                  <div className="flex items-center gap-3">
+                    <h3 className="font-display text-xl font-bold text-slate-950">
                       {activeExplorerTrack.name}
                     </h3>
-                    <span className="text-xs text-slate-500">
+                    <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
                       {activeExplorerTrack.framework}
                     </span>
                   </div>
-                  <span className="font-mono text-xs text-slate-500">
+                  <span className="font-mono text-xs font-semibold text-slate-600">
                     {activeExplorerTrack.target} target
                   </span>
                 </div>
 
                 <p className="mt-4 text-sm text-slate-600">{activeExplorerTrack.focus}</p>
 
-                <blockquote className="mt-6 border-l-2 border-slate-900 pl-5 font-display-serif text-xl font-normal leading-snug text-slate-950">
+                <blockquote className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-5 font-display text-lg font-bold leading-snug text-slate-950">
                   &ldquo;{activeExplorerTrack.sample}&rdquo;
                 </blockquote>
 
-                <div className="mt-7">
-                  <p className="text-xs font-semibold text-slate-800">
-                    What interviewers listen for
-                  </p>
+                <div className="mt-6">
+                  <p className="text-xs font-semibold text-slate-900">What interviewers listen for</p>
                   <ul className="mt-3 space-y-2.5">
                     {activeExplorerTrack.cues.map((cue) => (
-                      <li key={cue} className="flex items-start gap-2.5 text-sm text-slate-600">
+                      <li key={cue} className="flex items-start gap-2.5 text-sm text-slate-700">
                         <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
                         <span>{cue}</span>
                       </li>
@@ -814,14 +750,14 @@ export function LandingPage({
                   </ul>
                 </div>
 
-                <div className="mt-8">
+                <div className="mt-7 border-t border-slate-200 pt-5">
                   <button
                     type="button"
                     onClick={onStartSignup}
-                    className="cadence-primary inline-flex items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium"
+                    className="cadence-rec-btn h-10 rounded-lg px-4 text-sm font-semibold"
                   >
+                    <Mic className="h-4 w-4" />
                     Practice {activeExplorerTrack.name}
-                    <ArrowRight className="h-4 w-4" />
                   </button>
                 </div>
               </div>
@@ -829,71 +765,50 @@ export function LandingPage({
           </div>
         </section>
 
-        {/* Playbook */}
-        <section id="playbook" className="border-t border-slate-200 bg-white py-20 lg:py-24">
+        {/* How it works */}
+        <section id="how-it-works" className="border-t border-slate-200 py-20 lg:py-24">
           <div className="mx-auto max-w-6xl px-6">
-            <div className="grid gap-12 lg:grid-cols-12 lg:items-start">
-              <div className="lg:col-span-4">
-                <h2 className="font-display-serif text-3xl font-medium tracking-tight text-slate-950 sm:text-4xl">
-                  How to get the most out of it.
-                </h2>
-                <p className="mt-4 text-sm leading-relaxed text-slate-600">
-                  Rehearsing in your head hides pacing issues. Treat Cadence like a recording booth: isolate one habit, test it under follow-ups, and verify it sticks.
-                </p>
-                <p className="mt-6 border-t border-slate-200 pt-4 text-xs text-slate-500">
-                  Shortcuts: press{' '}
-                  <kbd className="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-800">
-                    M
-                  </kbd>{' '}
-                  to mute live, or{' '}
-                  <kbd className="rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-800">
-                    Esc
-                  </kbd>{' '}
-                  to close panels.
-                </p>
-              </div>
+            <h2 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl">
+              Up and running in minutes.
+            </h2>
 
-              <div className="divide-y divide-slate-200 border-y border-slate-200 lg:col-span-8">
-                {PLAYBOOK_ITEMS.map((item) => (
-                  <div key={item.number} className="grid gap-2 py-6 sm:grid-cols-12 sm:gap-6">
-                    <span className="font-mono text-xs text-slate-500 sm:col-span-1 sm:pt-1">
-                      {item.number}
-                    </span>
-                    <div className="sm:col-span-11">
-                      <h3 className="text-base font-semibold text-slate-950">
-                        {item.title}
-                      </h3>
-                      <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                        {item.body}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+            <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                { n: '01', title: 'Sign in', body: 'Google or email syncs your session reports and decks across devices.' },
+                { n: '02', title: 'Add Gemini key', body: 'Paste your own API key once. It stays inside your browser only.' },
+                { n: '03', title: 'Speak live', body: 'Pick a track, JD deck, or multi-round loop and answer out loud.' },
+                { n: '04', title: 'Review & repeat', body: 'Read rubric scores, tighter rewrites, and export PDF packets.' },
+              ].map((step) => (
+                <div key={step.n} className="cadence-surface rounded-xl p-6">
+                  <span className="font-mono text-xs font-semibold text-slate-500">{step.n}</span>
+                  <h3 className="mt-3 font-display text-base font-bold text-slate-950">{step.title}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{step.body}</p>
+                </div>
+              ))}
             </div>
           </div>
         </section>
 
-        {/* Quiet Closing CTA */}
-        <section className="border-t border-slate-200 py-20 lg:py-24">
+        {/* Closing Console Banner */}
+        <section className="border-t border-slate-200 bg-white py-20 lg:py-24">
           <div className="mx-auto max-w-6xl px-6">
-            <div className="cadence-studio rounded-xl px-8 py-12 sm:px-12 lg:flex lg:items-center lg:justify-between lg:gap-12">
+            <div className="cadence-studio rounded-2xl px-8 py-12 sm:px-12 lg:flex lg:items-center lg:justify-between lg:gap-12">
               <div className="max-w-xl">
-                <h2 className="font-display-serif text-3xl font-medium tracking-tight text-[#F3F1EC] sm:text-4xl">
-                  Ready to hear how your next interview sounds?
+                <h2 className="font-display text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
+                  Hear how your next interview sounds.
                 </h2>
-                <p className="mt-4 text-sm leading-relaxed text-[#C5C2B9]">
-                  Create a free account and bring your own Gemini API key from{' '}
+                <p className="mt-3 text-sm leading-relaxed text-slate-300 sm:text-base">
+                  Free account with your own Gemini API key from{' '}
                   <a
                     href="https://aistudio.google.com/apikey"
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-0.5 text-[#F3F1EC] underline decoration-white/30 underline-offset-4 hover:decoration-white"
+                    className="inline-flex items-center gap-0.5 font-medium text-white underline decoration-white/40 underline-offset-4 hover:decoration-white"
                   >
                     Google AI Studio
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </a>
-                  . Your key stays in your browser and is never saved to the database.
+                  . Never saved in the cloud database.
                 </p>
               </div>
 
@@ -901,15 +816,15 @@ export function LandingPage({
                 <button
                   type="button"
                   onClick={onStartSignup}
-                  className="cadence-primary inline-flex items-center gap-2 rounded-md px-5 py-3 text-sm font-medium"
+                  className="cadence-rec-btn h-12 rounded-lg px-6 text-sm font-semibold"
                 >
+                  <span className="h-2.5 w-2.5 rounded-full bg-white" aria-hidden="true" />
                   Start practicing
-                  <ArrowRight className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={onStartSignin}
-                  className="cadence-studio-btn rounded-md px-5 py-3 text-sm font-medium"
+                  className="cadence-studio-btn h-12 rounded-lg px-5 text-sm font-semibold"
                 >
                   Sign in
                 </button>
@@ -923,23 +838,18 @@ export function LandingPage({
         <div className="mx-auto flex max-w-6xl flex-col gap-5 px-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
             <span className="cadence-brand-mark" aria-hidden="true">C</span>
-            <span className="font-display-serif text-base font-medium text-slate-900">
-              Cadence
-            </span>
-            <span className="text-xs text-slate-500">
-              &copy; {new Date().getFullYear()}
-            </span>
+            <span className="font-display text-sm font-extrabold text-slate-950">Cadence</span>
+            <span className="text-xs text-slate-500">&copy; {new Date().getFullYear()}</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-500">
-            <a href="#how-it-works" className="hover:text-slate-900">How it works</a>
-            <a href="#studio" className="hover:text-slate-900">Studio</a>
-            <a href="#tracks" className="hover:text-slate-900">Tracks</a>
-            <a href="#playbook" className="hover:text-slate-900">Playbook</a>
-            <a href="/privacy" onClick={(e) => handleLegalClick(e, 'privacy')} className="hover:text-slate-900">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-slate-600">
+            <a href="#studio" className="hover:text-slate-950">Studio</a>
+            <a href="#tracks" className="hover:text-slate-950">Tracks</a>
+            <a href="#how-it-works" className="hover:text-slate-950">How it works</a>
+            <a href="/privacy" onClick={(e) => handleLegalClick(e, 'privacy')} className="hover:text-slate-950">
               Privacy
             </a>
-            <a href="/terms" onClick={(e) => handleLegalClick(e, 'terms')} className="hover:text-slate-900">
+            <a href="/terms" onClick={(e) => handleLegalClick(e, 'terms')} className="hover:text-slate-950">
               Terms
             </a>
           </div>
