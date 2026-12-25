@@ -1,0 +1,245 @@
+// Raw 16-bit PCM little-endian audio utilities for Gemini Live API.
+// Input audio streamed to server MUST be 16kHz mono PCM; output audio from server is 24kHz mono PCM.
+
+const TARGET_INPUT_RATE = 16000;
+const OUTPUT_SAMPLE_RATE = 24000;
+
+function resampleFloat32(
+  input: Float32Array,
+  fromRate: number,
+  toRate: number
+): Float32Array {
+  if (fromRate === toRate) return input;
+  const ratio = fromRate / toRate;
+  const outputLength = Math.max(1, Math.round(input.length / ratio));
+  const output = new Float32Array(outputLength);
+  for (let i = 0; i < outputLength; i++) {
+    const srcIndex = i * ratio;
+    const low = Math.floor(srcIndex);
+    const high = Math.min(input.length - 1, low + 1);
+    const frac = srcIndex - low;
+    output[i] = input[low] * (1 - frac) + input[high] * frac;
+  }
+  return output;
+}
+
+export function float32ToPcm16Base64(samples: Float32Array): string {
+  const buffer = new ArrayBuffer(samples.length * 2);
+  const view = new DataView(buffer);
+  for (let i = 0; i < samples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+  }
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const sub = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    binary += String.fromCharCode(...sub);
+  }
+  return btoa(binary);
+}
+
+export function pcm16Base64ToFloat32(base64: string): Float32Array {
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const view = new DataView(bytes.buffer);
+  const sampleCount = Math.floor(len / 2);
+  const float32 = new Float32Array(sampleCount);
+  for (let i = 0; i < sampleCount; i++) {
+    float32[i] = view.getInt16(i * 2, true) / 0x8000;
+  }
+  return float32;
+}
+
+export class PcmPlayer {
+  private ctx: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private nextStartTime = 0;
+  private activeSources = new Set<AudioBufferSourceNode>();
+  private onPlaybackChange?: (isPlaying: boolean) => void;
+
+  constructor(onPlaybackChange?: (isPlaying: boolean) => void) {
+    this.onPlaybackChange = onPlaybackChange;
+  }
+
+  public ensureContext(): AudioContext {
+    if (!this.ctx || this.ctx.state === 'closed') {
+      this.ctx = new AudioContext({ sampleRate: OUTPUT_SAMPLE_RATE });
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 128;
+      this.analyser.smoothingTimeConstant = 0.78;
+      this.analyser.connect(this.ctx.destination);
+      this.nextStartTime = this.ctx.currentTime;
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  public playBase64Pcm(base64: string): void {
+    const ctx = this.ensureContext();
+    const samples = pcm16Base64ToFloat32(base64);
+    if (samples.length === 0) return;
+
+    const buffer = ctx.createBuffer(1, samples.length, OUTPUT_SAMPLE_RATE);
+    buffer.getChannelData(0).set(samples);
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    if (this.analyser) {
+      source.connect(this.analyser);
+    } else {
+      source.connect(ctx.destination);
+    }
+
+    const startAt = Math.max(ctx.currentTime + 0.015, this.nextStartTime);
+    source.start(startAt);
+    this.nextStartTime = startAt + buffer.duration;
+
+    this.activeSources.add(source);
+    this.onPlaybackChange?.(true);
+
+    source.onended = () => {
+      this.activeSources.delete(source);
+      if (this.activeSources.size === 0) {
+        this.onPlaybackChange?.(false);
+      }
+    };
+  }
+
+  public getFrequencyLevels(binCount = 32): Uint8Array {
+    const out = new Uint8Array(binCount);
+    if (!this.analyser || this.activeSources.size === 0) return out;
+    const raw = new Uint8Array(this.analyser.frequencyBinCount);
+    this.analyser.getByteFrequencyData(raw);
+    for (let i = 0; i < binCount; i++) {
+      out[i] = raw[Math.min(raw.length - 1, Math.floor((i / binCount) * raw.length))];
+    }
+    return out;
+  }
+
+  public isPlaying(): boolean {
+    return this.activeSources.size > 0;
+  }
+
+  public interrupt(): void {
+    for (const source of this.activeSources) {
+      try {
+        source.stop();
+      } catch {
+        // Ignore already stopped nodes
+      }
+    }
+    this.activeSources.clear();
+    if (this.ctx) {
+      this.nextStartTime = this.ctx.currentTime;
+    }
+    this.onPlaybackChange?.(false);
+  }
+
+  public dispose(): void {
+    this.interrupt();
+    if (this.ctx && this.ctx.state !== 'closed') {
+      this.ctx.close().catch(() => {});
+    }
+    this.ctx = null;
+    this.analyser = null;
+  }
+}
+
+export interface MicStreamController {
+  getFrequencyLevels: (binCount?: number) => Uint8Array;
+  getLevel: () => number;
+  stop: () => void;
+}
+
+export async function startMicCapture(options: {
+  onChunk: (base64Pcm16k: string, rms: number) => void;
+  isMuted: () => boolean;
+}): Promise<MicStreamController> {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  });
+
+  const audioCtx = new AudioContext({ sampleRate: TARGET_INPUT_RATE });
+  if (audioCtx.state === 'suspended') {
+    await audioCtx.resume().catch(() => {});
+  }
+
+  const source = audioCtx.createMediaStreamSource(stream);
+  const analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 128;
+  analyser.smoothingTimeConstant = 0.72;
+
+  const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+  // Route through a zero-gain sink so onaudioprocess fires without local speaker feedback
+  const silentGain = audioCtx.createGain();
+  silentGain.gain.value = 0;
+
+  source.connect(analyser);
+  source.connect(processor);
+  processor.connect(silentGain);
+  silentGain.connect(audioCtx.destination);
+
+  let latestRms = 0;
+  let stopped = false;
+
+  processor.onaudioprocess = (event: AudioProcessingEvent) => {
+    if (stopped) return;
+    if (options.isMuted()) {
+      latestRms = 0;
+      return;
+    }
+    const raw = event.inputBuffer.getChannelData(0);
+    let sumSq = 0;
+    for (let i = 0; i < raw.length; i++) {
+      sumSq += raw[i] * raw[i];
+    }
+    latestRms = Math.sqrt(sumSq / raw.length);
+
+    const resampled = resampleFloat32(raw, audioCtx.sampleRate, TARGET_INPUT_RATE);
+    const base64 = float32ToPcm16Base64(resampled);
+    options.onChunk(base64, latestRms);
+  };
+
+  return {
+    getFrequencyLevels: (binCount = 32) => {
+      const out = new Uint8Array(binCount);
+      if (stopped || options.isMuted()) return out;
+      const raw = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteFrequencyData(raw);
+      for (let i = 0; i < binCount; i++) {
+        out[i] = raw[Math.min(raw.length - 1, Math.floor((i / binCount) * raw.length))];
+      }
+      return out;
+    },
+    getLevel: () => (stopped || options.isMuted() ? 0 : latestRms),
+    stop: () => {
+      stopped = true;
+      processor.onaudioprocess = null;
+      try {
+        processor.disconnect();
+        source.disconnect();
+        analyser.disconnect();
+        silentGain.disconnect();
+      } catch {
+        // Ignore teardown disconnect errors
+      }
+      stream.getTracks().forEach((track) => track.stop());
+      if (audioCtx.state !== 'closed') {
+        audioCtx.close().catch(() => {});
+      }
+    },
+  };
+}

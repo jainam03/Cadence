@@ -1,0 +1,1307 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  FileUp,
+  HelpCircle,
+  Loader2,
+  Mic,
+  MicOff,
+  Radio,
+  Send,
+  Shuffle,
+  Square,
+  UserRound,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { ApiKeyGate } from './components/ApiKeyGate';
+import { ApiKeyModal } from './components/ApiKeyModal';
+import { CadenceVisualizer } from './components/CadenceVisualizer';
+import { FeedbackReportView } from './components/FeedbackReportView';
+import { HistoryView } from './components/HistoryView';
+import { QuestionsView } from './components/QuestionsView';
+import { RubricView } from './components/RubricView';
+import { TailoredPrepView } from './components/TailoredPrepView';
+import { TranscriptView } from './components/TranscriptView';
+import {
+  CURATED_QUESTIONS,
+  LEVEL_LABELS,
+  STUDIO_IMAGES,
+  TRACK_LABELS,
+  VOICE_OPTIONS,
+} from './data/questions';
+import {
+  clearStoredApiKey,
+  loadStoredApiKey,
+  saveStoredApiKey,
+  type StoredKeyState,
+} from './lib/apiKey';
+import { PcmPlayer, startMicCapture, type MicStreamController } from './lib/audio';
+import {
+  analyzeFillers,
+  classifyPace,
+  computeSessionMetrics,
+  formatDuration,
+} from './lib/pacing';
+import {
+  loadCustomQuestions,
+  loadSavedSessions,
+  loadTailoredPreps,
+  persistCustomQuestions,
+  persistSessions,
+  persistTailoredPreps,
+} from './lib/storage';
+import type {
+  AppView,
+  ExperienceLevel,
+  InterviewQuestion,
+  InterviewTrack,
+  LiveConnectionState,
+  SavedSession,
+  TailoredPrepSession,
+  TranscriptEntry,
+  VoiceOption,
+} from './types';
+
+function createId(prefix: string) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export default function App() {
+  const [storedKey, setStoredKey] = useState<StoredKeyState | null>(() =>
+    loadStoredApiKey()
+  );
+  const [keyModalOpen, setKeyModalOpen] = useState(false);
+
+  const [view, setView] = useState<AppView>('practice');
+  const [customQuestions, setCustomQuestions] = useState<InterviewQuestion[]>(() =>
+    loadCustomQuestions()
+  );
+  const [tailoredPreps, setTailoredPreps] = useState<TailoredPrepSession[]>(() =>
+    loadTailoredPreps()
+  );
+  const [sessions, setSessions] = useState<SavedSession[]>(() => loadSavedSessions());
+  const [activeReport, setActiveReport] = useState<SavedSession | null>(null);
+
+  const allQuestions = useMemo(
+    () => [...customQuestions, ...CURATED_QUESTIONS],
+    [customQuestions]
+  );
+
+  // Studio configuration state
+  const [track, setTrack] = useState<InterviewTrack>('behavioral');
+  const [level, setLevel] = useState<ExperienceLevel>('mid');
+  const [role, setRole] = useState('Software Engineer');
+  const [voiceName, setVoiceName] = useState<VoiceOption['id']>('Zephyr');
+  const [selectedQuestion, setSelectedQuestion] = useState<InterviewQuestion>(
+    CURATED_QUESTIONS[0]
+  );
+  const [showCues, setShowCues] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  // Live session state
+  const [connectionState, setConnectionState] = useState<LiveConnectionState>('idle');
+  const [isMuted, setIsMuted] = useState(false);
+  const [micAvailable, setMicAvailable] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
+  const [interimCandidate, setInterimCandidate] = useState('');
+  const [interimInterviewer, setInterimInterviewer] = useState('');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [speakingSeconds, setSpeakingSeconds] = useState(0);
+  const [textDraft, setTextDraft] = useState('');
+
+  // Mutable refs for audio/WebSocket callbacks (prevents stale closures)
+  const wsRef = useRef<WebSocket | null>(null);
+  const micRef = useRef<MicStreamController | null>(null);
+  const playerRef = useRef<PcmPlayer | null>(null);
+  const isMutedRef = useRef(false);
+  const stateRef = useRef<LiveConnectionState>('idle');
+  const sessionStartMsRef = useRef<number | null>(null);
+  const speakingMsRef = useRef(0);
+  const lastAudioActiveRef = useRef<number>(0);
+  const interimCandidateRef = useRef('');
+  const interimInterviewerRef = useRef('');
+  const transcriptRef = useRef<TranscriptEntry[]>([]);
+  const elapsedRef = useRef(0);
+
+  isMutedRef.current = isMuted;
+  stateRef.current = connectionState;
+  transcriptRef.current = transcript;
+  elapsedRef.current = elapsedSeconds;
+
+  const isLive =
+    connectionState === 'connecting' ||
+    connectionState === 'listening' ||
+    connectionState === 'speaking';
+
+  const commitTurn = useCallback(
+    (speaker: 'interviewer' | 'candidate', rawText: string) => {
+      const text = rawText.trim();
+      if (!text) return;
+      const fillerHits =
+        speaker === 'candidate' ? analyzeFillers(text).total : undefined;
+      const entry: TranscriptEntry = {
+        id: createId(speaker),
+        speaker,
+        text,
+        timestampMs: Date.now(),
+        fillerHits,
+      };
+      setTranscript((prev) => {
+        const next = [...prev, entry];
+        transcriptRef.current = next;
+        return next;
+      });
+    },
+    []
+  );
+
+  const flushCandidate = useCallback(() => {
+    const text = interimCandidateRef.current;
+    if (text.trim()) {
+      interimCandidateRef.current = '';
+      setInterimCandidate('');
+      commitTurn('candidate', text);
+    }
+  }, [commitTurn]);
+
+  const flushInterviewer = useCallback(() => {
+    const text = interimInterviewerRef.current;
+    if (text.trim()) {
+      interimInterviewerRef.current = '';
+      setInterimInterviewer('');
+      commitTurn('interviewer', text);
+    }
+  }, [commitTurn]);
+
+  const getCoachLevels = useCallback((binCount: number) => {
+    return playerRef.current?.getFrequencyLevels(binCount) ?? new Uint8Array(binCount);
+  }, []);
+
+  const getMicLevels = useCallback((binCount: number) => {
+    return micRef.current?.getFrequencyLevels(binCount) ?? new Uint8Array(binCount);
+  }, []);
+
+  const teardownMedia = useCallback(() => {
+    if (micRef.current) {
+      micRef.current.stop();
+      micRef.current = null;
+    }
+    if (playerRef.current) {
+      playerRef.current.interrupt();
+    }
+    if (wsRef.current) {
+      try {
+        if (wsRef.current.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: 'stop' }));
+        }
+        wsRef.current.close();
+      } catch {
+        // Ignore teardown errors
+      }
+      wsRef.current = null;
+    }
+  }, []);
+
+  // Ensure PcmPlayer disposal on unmount
+  useEffect(() => {
+    return () => {
+      teardownMedia();
+      playerRef.current?.dispose();
+    };
+  }, [teardownMedia]);
+
+  // Live session timer
+  useEffect(() => {
+    if (!isLive) return;
+    const interval = window.setInterval(() => {
+      if (sessionStartMsRef.current !== null) {
+        setElapsedSeconds(
+          Math.floor((Date.now() - sessionStartMsRef.current) / 1000)
+        );
+      }
+      setSpeakingSeconds(Math.round(speakingMsRef.current / 1000));
+    }, 500);
+    return () => window.clearInterval(interval);
+  }, [isLive]);
+
+  const startSession = useCallback(async () => {
+    if (!storedKey?.key) {
+      setKeyModalOpen(true);
+      return;
+    }
+    setErrorMessage(null);
+    setActiveReport(null);
+    setView('practice');
+
+    setTranscript([]);
+    transcriptRef.current = [];
+    setInterimCandidate('');
+    setInterimInterviewer('');
+    interimCandidateRef.current = '';
+    interimInterviewerRef.current = '';
+    setElapsedSeconds(0);
+    setSpeakingSeconds(0);
+    speakingMsRef.current = 0;
+    lastAudioActiveRef.current = 0;
+    sessionStartMsRef.current = Date.now();
+    setConnectionState('connecting');
+
+    if (!playerRef.current) {
+      playerRef.current = new PcmPlayer((playing) => {
+        if (stateRef.current === 'connecting' || stateRef.current === 'evaluating' || stateRef.current === 'idle' || stateRef.current === 'error') {
+          return;
+        }
+        setConnectionState(playing ? 'speaking' : 'listening');
+      });
+    }
+    playerRef.current.ensureContext();
+
+    // Start microphone capture (gracefully allow text-only if blocked)
+    let micOk = true;
+    try {
+      micRef.current = await startMicCapture({
+        isMuted: () => isMutedRef.current,
+        onChunk: (base64, rms) => {
+          if (rms > 0.018 && !playerRef.current?.isPlaying()) {
+            const now = Date.now();
+            if (lastAudioActiveRef.current > 0 && now - lastAudioActiveRef.current < 900) {
+              speakingMsRef.current += now - lastAudioActiveRef.current;
+            } else {
+              speakingMsRef.current += 180;
+            }
+            lastAudioActiveRef.current = now;
+          }
+          if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({ type: 'audio', data: base64 }));
+          }
+        },
+      });
+    } catch {
+      micOk = false;
+      setMicAvailable(false);
+    }
+    if (micOk) setMicAvailable(true);
+
+    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(`${protocol}://${window.location.host}/live`);
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      ws.send(
+        JSON.stringify({
+          type: 'start',
+          apiKey: storedKey.key,
+          config: {
+            track,
+            level,
+            role: role.trim() || 'Software Engineer',
+            voiceName,
+            question: selectedQuestion.prompt,
+            framework: selectedQuestion.framework,
+            rubricFocus: selectedQuestion.rubricCues,
+            contextSummary: selectedQuestion.contextSummary || '',
+          },
+        })
+      );
+    };
+
+    ws.onmessage = (event) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'ready') {
+        setConnectionState('listening');
+        return;
+      }
+
+      if (msg.type === 'audio' && typeof msg.data === 'string') {
+        playerRef.current?.playBase64Pcm(msg.data);
+        return;
+      }
+
+      if (msg.type === 'outputTranscript' && typeof msg.text === 'string') {
+        if (interimCandidateRef.current.trim()) {
+          flushCandidate();
+        }
+        interimInterviewerRef.current += msg.text;
+        setInterimInterviewer(interimInterviewerRef.current);
+        return;
+      }
+
+      if (msg.type === 'inputTranscript' && typeof msg.text === 'string') {
+        if (interimInterviewerRef.current.trim()) {
+          flushInterviewer();
+        }
+        interimCandidateRef.current += msg.text;
+        setInterimCandidate(interimCandidateRef.current);
+        return;
+      }
+
+      if (msg.type === 'interrupted') {
+        playerRef.current?.interrupt();
+        flushInterviewer();
+        setConnectionState('listening');
+        return;
+      }
+
+      if (msg.type === 'turnComplete') {
+        flushInterviewer();
+        flushCandidate();
+        if (!playerRef.current?.isPlaying() && stateRef.current !== 'evaluating') {
+          setConnectionState('listening');
+        }
+        return;
+      }
+
+      if (msg.type === 'error' && typeof msg.message === 'string') {
+        setErrorMessage(msg.message);
+        if (msg.code === 'KEY_REQUIRED' || msg.code === 'INVALID_KEY') {
+          setKeyModalOpen(true);
+        }
+        teardownMedia();
+        setConnectionState('error');
+        return;
+      }
+
+      if (msg.type === 'closed') {
+        flushInterviewer();
+        flushCandidate();
+        if (stateRef.current !== 'evaluating' && stateRef.current !== 'error') {
+          setConnectionState('idle');
+        }
+      }
+    };
+
+    ws.onerror = () => {
+      setErrorMessage('Could not connect to the live voice session. Please try again.');
+      teardownMedia();
+      setConnectionState('error');
+    };
+
+    ws.onclose = () => {
+      if (stateRef.current === 'connecting') {
+        setConnectionState('error');
+        setErrorMessage('The live voice connection closed unexpectedly.');
+      }
+    };
+  }, [
+    flushCandidate,
+    flushInterviewer,
+    level,
+    role,
+    selectedQuestion,
+    storedKey,
+    teardownMedia,
+    track,
+    voiceName,
+  ]);
+
+  const handleEndAndEvaluate = useCallback(async () => {
+    flushInterviewer();
+    flushCandidate();
+    teardownMedia();
+
+    const finalTranscript = transcriptRef.current;
+    const finalCandidateWords = finalTranscript
+      .filter((t) => t.speaker === 'candidate')
+      .map((t) => t.text)
+      .join(' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+
+    if (finalCandidateWords < 4) {
+      setConnectionState('idle');
+      setErrorMessage(
+        'Session ended before enough spoken answer was captured. Practice a full response to generate feedback.'
+      );
+      return;
+    }
+
+    setErrorMessage(null);
+    setConnectionState('evaluating');
+
+    const metrics = computeSessionMetrics(
+      finalTranscript,
+      elapsedRef.current,
+      Math.round(speakingMsRef.current / 1000)
+    );
+
+    try {
+      const response = await fetch('/api/evaluate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-gemini-api-key': storedKey?.key ?? '',
+        },
+        body: JSON.stringify({
+          track,
+          level,
+          role: role.trim() || 'Software Engineer',
+          question: selectedQuestion.prompt,
+          transcript: finalTranscript.map((entry) => ({
+            speaker: entry.speaker,
+            text: entry.text,
+          })),
+          metrics,
+        }),
+      });
+      const data = await response.json();
+      if (response.status === 401) {
+        setKeyModalOpen(true);
+        throw new Error(data.error || 'Please check your Gemini API key.');
+      }
+      if (!response.ok || !data.report) {
+        throw new Error(data.error || 'Evaluation failed.');
+      }
+
+      const saved: SavedSession = {
+        id: createId('session'),
+        createdAt: new Date().toISOString(),
+        track,
+        level,
+        role: role.trim() || 'Software Engineer',
+        voiceName,
+        question: selectedQuestion,
+        transcript: finalTranscript,
+        metrics,
+        report: data.report,
+      };
+
+      setSessions((prev) => {
+        const next = [saved, ...prev];
+        persistSessions(next);
+        return next;
+      });
+      setActiveReport(saved);
+      setConnectionState('idle');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to generate structured feedback.'
+      );
+      setConnectionState('error');
+    }
+  }, [
+    flushCandidate,
+    flushInterviewer,
+    level,
+    role,
+    selectedQuestion,
+    storedKey,
+    teardownMedia,
+    track,
+    voiceName,
+  ]);
+
+  const handleSendText = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = textDraft.trim();
+    if (!cleaned || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+
+    flushInterviewer();
+    commitTurn('candidate', cleaned);
+    // Estimate speaking duration cleanly for typed input
+    const wordCount = cleaned.split(/\s+/).filter(Boolean).length;
+    speakingMsRef.current += Math.round((wordCount / 140) * 60 * 1000);
+    setSpeakingSeconds(Math.round(speakingMsRef.current / 1000));
+
+    wsRef.current.send(JSON.stringify({ type: 'text', text: cleaned }));
+    setTextDraft('');
+  };
+
+  const handleAskHint = () => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    flushCandidate();
+    playerRef.current?.interrupt();
+    wsRef.current.send(
+      JSON.stringify({
+        type: 'text',
+        text: 'Could you give me one short, directional hint on what to focus on next without giving away the answer?',
+      })
+    );
+  };
+
+  const handleInterruptCoach = () => {
+    playerRef.current?.interrupt();
+    flushInterviewer();
+    setConnectionState('listening');
+  };
+
+  const pickNextQuestion = (preferredTrack?: InterviewTrack) => {
+    const pool = allQuestions.filter((q) =>
+      preferredTrack ? q.track === preferredTrack : q.track === track
+    );
+    const candidates = pool.filter((q) => q.id !== selectedQuestion.id);
+    const list = candidates.length > 0 ? candidates : allQuestions;
+    const next = list[Math.floor(Math.random() * list.length)];
+    if (!next) return;
+
+    setSelectedQuestion(next);
+    setTrack(next.track);
+    setLevel(next.level);
+
+    if (isLive && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      flushInterviewer();
+      flushCandidate();
+      playerRef.current?.interrupt();
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'switch_question',
+          track: next.track,
+          level: next.level,
+          role: role.trim() || 'Software Engineer',
+          question: next.prompt,
+          framework: next.framework,
+        })
+      );
+    }
+  };
+
+  const handleSelectQuestion = (question: InterviewQuestion) => {
+    setSelectedQuestion(question);
+    setTrack(question.track);
+    setLevel(question.level);
+    setActiveReport(null);
+    setView('practice');
+    setErrorMessage(null);
+  };
+
+  const handlePracticeFollowUp = (promptText: string) => {
+    const followUp: InterviewQuestion = {
+      id: createId('followup'),
+      track,
+      level,
+      category: 'Follow-Up',
+      title: `Follow-Up: ${selectedQuestion.title}`,
+      prompt: promptText,
+      framework: selectedQuestion.framework,
+      targetSeconds: 120,
+      rubricCues: selectedQuestion.rubricCues,
+      followUpIdeas: [],
+      isCustom: true,
+    };
+    setSelectedQuestion(followUp);
+    setActiveReport(null);
+    setTranscript([]);
+    setInterimCandidate('');
+    setInterimInterviewer('');
+    setElapsedSeconds(0);
+    setSpeakingSeconds(0);
+    setView('practice');
+  };
+
+  const handleAddCustomQuestion = (question: InterviewQuestion) => {
+    setCustomQuestions((prev) => {
+      const next = [question, ...prev];
+      persistCustomQuestions(next);
+      return next;
+    });
+    setSelectedQuestion(question);
+    setTrack(question.track);
+    setLevel(question.level);
+  };
+
+  const handleDeleteSession = (id: string) => {
+    setSessions((prev) => {
+      const next = prev.filter((s) => s.id !== id);
+      persistSessions(next);
+      return next;
+    });
+    if (activeReport?.id === id) {
+      setActiveReport(null);
+    }
+  };
+
+  // Compute live pacing telemetry from actual transcript + active speaking time
+  const liveMetrics = useMemo(() => {
+    const combined: TranscriptEntry[] = interimCandidate.trim()
+      ? [
+          ...transcript,
+          {
+            id: 'interim',
+            speaker: 'candidate',
+            text: interimCandidate,
+            timestampMs: Date.now(),
+          },
+        ]
+      : transcript;
+    return computeSessionMetrics(combined, elapsedSeconds, speakingSeconds);
+  }, [elapsedSeconds, interimCandidate, speakingSeconds, transcript]);
+
+  const paceBadge = classifyPace(liveMetrics.wpm);
+  const selectedVoice = VOICE_OPTIONS.find((v) => v.id === voiceName) ?? VOICE_OPTIONS[0];
+
+  const statusDisplay = (() => {
+    switch (connectionState) {
+      case 'connecting':
+        return {
+          label: 'Connecting live voice…',
+          tone: 'text-slate-600',
+          icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />,
+        };
+      case 'speaking':
+        return {
+          label: 'Interviewer speaking',
+          tone: 'text-blue-700',
+          icon: <Volume2 className="h-3.5 w-3.5" />,
+        };
+      case 'listening':
+        return isMuted
+          ? {
+              label: 'Microphone muted',
+              tone: 'text-slate-500',
+              icon: <MicOff className="h-3.5 w-3.5" />,
+            }
+          : {
+              label: micAvailable ? 'Listening to you' : 'Ready (typed mode)',
+              tone: 'text-emerald-700',
+              icon: <Radio className="h-3.5 w-3.5" />,
+            };
+      case 'evaluating':
+        return {
+          label: 'Evaluating clarity and pacing…',
+          tone: 'text-blue-700',
+          icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />,
+        };
+      case 'error':
+        return {
+          label: 'Session interrupted',
+          tone: 'text-red-700',
+          icon: <AlertTriangle className="h-3.5 w-3.5" />,
+        };
+      default:
+        return {
+          label: 'Ready when you are',
+          tone: 'text-slate-500',
+          icon: <Mic className="h-3.5 w-3.5" />,
+        };
+    }
+  })();
+
+  const paceToneClass =
+    paceBadge.tone === 'nominal'
+      ? 'text-emerald-700'
+      : paceBadge.tone === 'warn'
+        ? 'text-amber-700'
+        : paceBadge.tone === 'alert'
+          ? 'text-red-700'
+          : 'text-slate-500';
+
+  const handleKeyConnected = (key: string, remember: boolean) => {
+    saveStoredApiKey(key, remember);
+    setStoredKey({ key, remember });
+    setErrorMessage(null);
+  };
+
+  const handleDisconnectKey = () => {
+    teardownMedia();
+    clearStoredApiKey();
+    setStoredKey(null);
+    setKeyModalOpen(false);
+    setConnectionState('idle');
+    setErrorMessage(null);
+  };
+
+  if (!storedKey?.key) {
+    return <ApiKeyGate onKeyVerified={handleKeyConnected} />;
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A]">
+      {/* Strictly 3-zone Top Bar Contract */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-6">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveReport(null);
+              setView('practice');
+            }}
+            className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+          >
+            Cadence
+          </button>
+
+          <nav className="hidden items-center gap-7 text-sm font-medium md:flex" aria-label="Main navigation">
+            {(
+              [
+                { id: 'practice', label: 'Practice' },
+                { id: 'tailored', label: 'JD & Resume' },
+                { id: 'questions', label: 'Questions' },
+                { id: 'history', label: 'History' },
+                { id: 'rubric', label: 'Rubric' },
+              ] as const
+            ).map((item) => {
+              const active = view === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.id === 'practice') setActiveReport(null);
+                    setView(item.id);
+                  }}
+                  className={`relative py-5 transition-colors whitespace-nowrap shrink-0 ${
+                    active ? 'text-slate-900' : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  {item.label}
+                  {active && (
+                    <span className="absolute inset-x-0 bottom-0 h-0.5 bg-blue-700" />
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setKeyModalOpen(true)}
+              className="relative py-5 text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0"
+            >
+              API Key
+            </button>
+          </nav>
+
+          <div className="flex items-center gap-3 shrink-0">
+            {isLive ? (
+              <button
+                type="button"
+                onClick={handleEndAndEvaluate}
+                className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+                End &amp; Evaluate
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={startSession}
+                disabled={connectionState === 'evaluating'}
+                className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                {connectionState === 'evaluating' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Mic className="h-3.5 w-3.5" />
+                )}
+                {connectionState === 'evaluating' ? 'Evaluating…' : 'Start Session'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Compact mobile tab row */}
+        <nav
+          className="flex items-center justify-around border-t border-slate-100 px-2 py-2 text-xs font-medium md:hidden"
+          aria-label="Mobile navigation"
+        >
+          {(
+            [
+              { id: 'practice', label: 'Practice' },
+              { id: 'tailored', label: 'JD & Resume' },
+              { id: 'questions', label: 'Questions' },
+              { id: 'history', label: 'History' },
+              { id: 'rubric', label: 'Rubric' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                if (item.id === 'practice') setActiveReport(null);
+                setView(item.id);
+              }}
+              className={`rounded-md px-3 py-1.5 whitespace-nowrap shrink-0 ${
+                view === item.id ? 'bg-blue-50 text-blue-800' : 'text-slate-600'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setKeyModalOpen(true)}
+            className="rounded-md px-3 py-1.5 text-slate-600 whitespace-nowrap shrink-0"
+          >
+            API Key
+          </button>
+        </nav>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-6 py-7">
+        {view === 'practice' && activeReport ? (
+          <FeedbackReportView
+            session={activeReport}
+            onBack={() => setActiveReport(null)}
+            onPracticeFollowUp={handlePracticeFollowUp}
+          />
+        ) : view === 'practice' ? (
+          <div className="space-y-6">
+            {/* Inline Error Notice */}
+            {errorMessage && (
+              <div
+                role="alert"
+                className="flex items-start justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-5 py-3.5 text-sm text-red-800"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                  <span>{errorMessage}</span>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setKeyModalOpen(true)}
+                    className="text-xs font-semibold text-red-800 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    Update API Key
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setErrorMessage(null)}
+                    className="text-xs font-medium text-red-700 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Mic Permission Fallback Notice */}
+            {!micAvailable && isLive && (
+              <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-xs text-amber-900">
+                <MicOff className="h-4 w-4 shrink-0 text-amber-700" />
+                <span>
+                  Microphone access is unavailable. You can still hear your coach and type your answers in the transcript deck on the right.
+                </span>
+              </div>
+            )}
+
+            {/* Pre-session workspace configuration strip */}
+            {!isLive && connectionState !== 'evaluating' && (
+              <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex flex-wrap items-center gap-3">
+                  <select
+                    aria-label="Interview format"
+                    value={track}
+                    onChange={(e) => {
+                      const nextTrack = e.target.value as InterviewTrack;
+                      setTrack(nextTrack);
+                      const match = allQuestions.find((q) => q.track === nextTrack);
+                      if (match) setSelectedQuestion(match);
+                    }}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800"
+                  >
+                    {(
+                      [
+                        'behavioral',
+                        'technical',
+                        'system-design',
+                        'situational',
+                        'case-based',
+                        'guesstimate',
+                        'resume-deep-dive',
+                      ] as const
+                    ).map((t) => (
+                      <option key={t} value={t}>
+                        {TRACK_LABELS[t]}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => setView('tailored')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-medium text-blue-800 transition-colors hover:bg-blue-100/70 whitespace-nowrap shrink-0"
+                  >
+                    <FileUp className="h-3.5 w-3.5" />
+                    Upload JD / Resume
+                  </button>
+
+                  <select
+                    aria-label="Experience level"
+                    value={level}
+                    onChange={(e) => setLevel(e.target.value as ExperienceLevel)}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700"
+                  >
+                    {(['entry', 'mid', 'senior', 'staff'] as const).map((lvl) => (
+                      <option key={lvl} value={lvl}>
+                        {LEVEL_LABELS[lvl]}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="text"
+                    aria-label="Target role"
+                    value={role}
+                    onChange={(e) => setRole(e.target.value)}
+                    placeholder="Target role"
+                    maxLength={60}
+                    className="w-44 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400"
+                  />
+
+                  <select
+                    aria-label="Interviewer voice"
+                    value={voiceName}
+                    onChange={(e) => setVoiceName(e.target.value as VoiceOption['id'])}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700"
+                  >
+                    {VOICE_OPTIONS.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        Voice: {v.label} ({v.tone})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => pickNextQuestion(track)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0"
+                >
+                  <Shuffle className="h-3.5 w-3.5" />
+                  Shuffle Question
+                </button>
+              </section>
+            )}
+
+            {/* Two-Zone Sandbox Stage */}
+            <div className="grid gap-6 lg:grid-cols-12 lg:items-stretch">
+              {/* Left Stage (~60% width) */}
+              <section className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-7 lg:col-span-7">
+                <div className="space-y-6">
+                  {/* Coach Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
+                    <div className="flex items-center gap-3.5">
+                      {!avatarFailed ? (
+                        <img
+                          src={STUDIO_IMAGES.coach}
+                          alt="Mock interviewer coach portrait"
+                          referrerPolicy="no-referrer"
+                          onError={() => setAvatarFailed(true)}
+                          className="h-11 w-11 rounded-full border border-slate-200 object-cover object-top shrink-0"
+                        />
+                      ) : (
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-500">
+                          <UserRound className="h-5 w-5" />
+                        </div>
+                      )}
+                      <div>
+                        <p className="font-display text-sm font-semibold text-slate-900">
+                          {selectedVoice.label} · Mock Interviewer
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {TRACK_LABELS[track]} · {LEVEL_LABELS[level]} · {selectedQuestion.framework}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 font-mono text-xs text-slate-500 tabular-nums">
+                      <span>{formatDuration(elapsedSeconds)}</span>
+                      <span aria-hidden="true">/</span>
+                      <span>{formatDuration(selectedQuestion.targetSeconds)} target</span>
+                    </div>
+                  </div>
+
+                  {/* Active Prompt */}
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 text-xs text-slate-500">
+                      <span>{selectedQuestion.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{selectedQuestion.title}</span>
+                    </div>
+                    <h1 className="font-display text-2xl font-semibold leading-snug tracking-tight text-slate-900 text-balance md:text-[26px]">
+                      {selectedQuestion.prompt}
+                    </h1>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowCues((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-900"
+                    >
+                      {showCues ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                      {showCues ? 'Hide rubric cues' : 'Show what interviewers listen for'}
+                    </button>
+
+                    {showCues && (
+                      <ul className="space-y-1.5 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-600">
+                        {selectedQuestion.rubricCues.map((cue, idx) => (
+                          <li key={idx} className="flex gap-2.5">
+                            <span className="font-mono text-slate-400 tabular-nums">
+                              0{idx + 1}
+                            </span>
+                            <span>{cue}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+
+                {/* Acoustic Visualizer Stage */}
+                <div className="mt-8 rounded-xl bg-slate-50 px-6 py-7">
+                  <div className="mb-3 flex items-center justify-between text-xs">
+                    <span className={`inline-flex items-center gap-1.5 font-medium ${statusDisplay.tone}`}>
+                      {statusDisplay.icon}
+                      {statusDisplay.label}
+                    </span>
+                    <span className="text-slate-400">
+                      {connectionState === 'speaking'
+                        ? 'Speak naturally anytime to interrupt'
+                        : isLive
+                          ? 'Real-time voice active'
+                          : 'Live audio activates on Start'}
+                    </span>
+                  </div>
+
+                  <CadenceVisualizer
+                    connectionState={connectionState}
+                    getCoachLevels={getCoachLevels}
+                    getMicLevels={getMicLevels}
+                    isMuted={isMuted}
+                  />
+                </div>
+
+                {/* Stage Controls */}
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
+                  {!isLive ? (
+                    <>
+                      <p className="text-xs text-slate-500">
+                        Speak out loud as in a real interview. Pause or interrupt naturally at any point.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={startSession}
+                        disabled={connectionState === 'evaluating'}
+                        className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+                      >
+                        {connectionState === 'evaluating' ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Mic className="h-4 w-4" />
+                        )}
+                        {connectionState === 'evaluating'
+                          ? 'Generating Report…'
+                          : 'Start Voice Interview'}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsMuted((prev) => !prev)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                            isMuted
+                              ? 'border-amber-300 bg-amber-50 text-amber-900'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {isMuted ? (
+                            <MicOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Mic className="h-3.5 w-3.5" />
+                          )}
+                          {isMuted ? 'Unmute' : 'Mute'}
+                        </button>
+
+                        {connectionState === 'speaking' && (
+                          <button
+                            type="button"
+                            onClick={handleInterruptCoach}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+                          >
+                            <VolumeX className="h-3.5 w-3.5" />
+                            Interrupt
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={handleAskHint}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+                        >
+                          <HelpCircle className="h-3.5 w-3.5" />
+                          Ask Hint
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => pickNextQuestion(track)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+                        >
+                          <Shuffle className="h-3.5 w-3.5" />
+                          Next Question
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleEndAndEvaluate}
+                        className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+                      >
+                        <Square className="h-3.5 w-3.5 fill-current" />
+                        End &amp; Evaluate
+                      </button>
+                    </>
+                  )}
+                </div>
+              </section>
+
+              {/* Right Live Pacing & Transcript Deck (~40% width) */}
+              <aside className="flex max-h-[680px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white lg:col-span-5">
+                {/* Live Cadence Readout */}
+                <div className="border-b border-slate-200 bg-slate-50/70 px-5 py-4">
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <p className="text-[11px] font-medium text-slate-500">Cadence</p>
+                      <p className="mt-0.5 font-mono text-xl font-semibold text-slate-900 tabular-nums">
+                        {liveMetrics.wpm > 0 ? liveMetrics.wpm : '—'}
+                        {liveMetrics.wpm > 0 && (
+                          <span className="ml-1 text-[11px] font-normal text-slate-500">
+                            WPM
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-medium text-slate-500">Fillers</p>
+                      <p className="mt-0.5 font-mono text-xl font-semibold text-slate-900 tabular-nums">
+                        {liveMetrics.fillerCount}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-medium text-slate-500">Words</p>
+                      <p className="mt-0.5 font-mono text-xl font-semibold text-slate-900 tabular-nums">
+                        {liveMetrics.totalWords}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2 text-xs">
+                    <span className={`font-medium ${paceToneClass}`}>{paceBadge.label}</span>
+                    <span className="truncate text-slate-500">{paceBadge.hint}</span>
+                  </div>
+                </div>
+
+                {/* Transcript Pane */}
+                <TranscriptView
+                  entries={transcript}
+                  interimCandidate={interimCandidate}
+                  interimInterviewer={interimInterviewer}
+                  sessionStartMs={sessionStartMsRef.current}
+                />
+
+                {/* Optional Typed Answer Input */}
+                <form
+                  onSubmit={handleSendText}
+                  className="flex items-center gap-2 border-t border-slate-200 bg-white px-4 py-3"
+                >
+                  <input
+                    type="text"
+                    value={textDraft}
+                    onChange={(e) => setTextDraft(e.target.value)}
+                    disabled={!isLive}
+                    placeholder={
+                      isLive
+                        ? 'Or type a quick answer or note…'
+                        : 'Start a session to speak or type'
+                    }
+                    className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 disabled:opacity-60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!isLive || !textDraft.trim()}
+                    aria-label="Send message to interviewer"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white transition-colors hover:bg-slate-800 disabled:opacity-40 shrink-0"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                  </button>
+                </form>
+              </aside>
+            </div>
+          </div>
+        ) : null}
+
+        {view === 'tailored' && (
+          <TailoredPrepView
+            apiKey={storedKey.key}
+            preps={tailoredPreps}
+            onPrepCreated={(prep) => {
+              setTailoredPreps((prev) => {
+                const next = [prep, ...prev];
+                persistTailoredPreps(next);
+                return next;
+              });
+              if (prep.roleTitle) setRole(prep.roleTitle);
+            }}
+            onDeletePrep={(id) => {
+              setTailoredPreps((prev) => {
+                const next = prev.filter((p) => p.id !== id);
+                persistTailoredPreps(next);
+                return next;
+              });
+            }}
+            onPracticeQuestion={(question) => {
+              handleSelectQuestion(question);
+              if (question.contextSummary) {
+                const matchedPrep = tailoredPreps.find((p) =>
+                  p.questions.some((item) => item.id === question.id)
+                );
+                if (matchedPrep?.roleTitle) setRole(matchedPrep.roleTitle);
+              }
+            }}
+            onOpenKeyModal={() => setKeyModalOpen(true)}
+          />
+        )}
+
+        {view === 'questions' && (
+          <QuestionsView
+            apiKey={storedKey.key}
+            questions={allQuestions}
+            onSelectQuestion={handleSelectQuestion}
+            onAddCustomQuestion={handleAddCustomQuestion}
+            onOpenKeyModal={() => setKeyModalOpen(true)}
+          />
+        )}
+
+        {view === 'history' && (
+          <HistoryView
+            sessions={sessions}
+            onViewReport={(session) => {
+              setActiveReport(session);
+              setView('practice');
+            }}
+            onDeleteSession={handleDeleteSession}
+            onStartPractice={() => {
+              setActiveReport(null);
+              setView('practice');
+            }}
+          />
+        )}
+
+        {view === 'rubric' && <RubricView />}
+      </main>
+
+      {keyModalOpen && (
+        <ApiKeyModal
+          currentKey={storedKey.key}
+          currentRemember={storedKey.remember}
+          onClose={() => setKeyModalOpen(false)}
+          onUpdateKey={handleKeyConnected}
+          onDisconnect={handleDisconnectKey}
+        />
+      )}
+    </div>
+  );
+}

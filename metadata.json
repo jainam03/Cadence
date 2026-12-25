@@ -1,0 +1,6 @@
+{
+  "name": "Cadence",
+  "description": "Live voice mock-interview coach for practicing behavioral, technical, and system design questions out loud with real-time conversation and structured clarity and pacing feedback.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
