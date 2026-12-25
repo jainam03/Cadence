@@ -46,7 +46,7 @@ export function ApiKeyGate({ onKeyVerified }: ApiKeyGateProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A] flex flex-col">
+    <div className="cadence-shell min-h-screen text-[#171A21] flex flex-col">
       {/* Minimal clean header */}
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
@@ -66,7 +66,7 @@ export function ApiKeyGate({ onKeyVerified }: ApiKeyGateProps) {
       </header>
 
       <main className="flex flex-1 items-center justify-center px-6 py-10">
-        <div className="grid w-full max-w-5xl overflow-hidden rounded-2xl border border-slate-200 bg-white lg:grid-cols-12 lg:items-stretch">
+        <div className="cadence-surface grid w-full max-w-5xl overflow-hidden rounded-[22px] lg:grid-cols-12 lg:items-stretch">
           {/* Left Studio Column */}
           <section className="relative flex flex-col justify-end overflow-hidden bg-slate-900 p-8 lg:col-span-6 lg:min-h-[500px]">
             {!imgFailed ? (

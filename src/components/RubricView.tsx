@@ -56,7 +56,7 @@ export function RubricView() {
         </p>
       </section>
 
-      <section className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
+      <section className="cadence-surface cadence-rise divide-y divide-slate-200 rounded-[20px]">
         {dimensions.map((dim) => (
           <div key={dim.name} className="grid gap-6 p-6 md:grid-cols-12">
             <div className="md:col-span-4">
@@ -80,7 +80,7 @@ export function RubricView() {
         ))}
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+      <section className="cadence-surface rounded-[18px] p-6">
         <h2 className="font-display text-lg font-semibold text-slate-900">
           Speaking Cadence Reference
         </h2>

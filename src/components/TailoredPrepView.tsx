@@ -202,7 +202,7 @@ export function TailoredPrepView({
   return (
     <div className="mx-auto max-w-6xl space-y-8 pb-16">
       {/* Header */}
-      <section className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 md:flex-row md:items-end">
+      <section className="cadence-surface flex flex-col justify-between gap-4 rounded-[18px] px-6 py-5 md:flex-row md:items-end">
         <div className="space-y-1.5">
           <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 md:text-3xl">
             Tailored Prep from Your Resume &amp; JD
@@ -222,7 +222,7 @@ export function TailoredPrepView({
       {/* Builder Form */}
       <form
         onSubmit={handleSubmit}
-        className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 sm:p-7"
+        className="cadence-surface cadence-rise space-y-6 rounded-[20px] p-6 sm:p-7"
       >
         {/* Profile Row */}
         <div className="grid gap-4 md:grid-cols-12">

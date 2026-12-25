@@ -84,7 +84,7 @@ export function QuestionsView({
   return (
     <div className="mx-auto max-w-6xl space-y-8 pb-16">
       {/* Studio Banner */}
-      <section className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-900">
+      <section className="cadence-rise relative overflow-hidden rounded-[22px] border border-slate-800 bg-slate-950">
         {!imgFailed ? (
           <img
             src={STUDIO_IMAGES.desk}
@@ -111,7 +111,7 @@ export function QuestionsView({
       </section>
 
       {/* Custom Question Generator */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+      <section className="cadence-surface rounded-[18px] p-6">
         <div className="flex flex-col justify-between gap-2 md:flex-row md:items-baseline">
           <h2 className="font-display text-lg font-semibold text-slate-900">
             Generate a Custom Scenario
@@ -256,7 +256,7 @@ export function QuestionsView({
           {filtered.map((q) => (
             <article
               key={q.id}
-              className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 transition-colors hover:border-slate-300"
+              className="cadence-surface flex flex-col justify-between rounded-[18px] p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#BCC5B7]"
             >
               <div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">

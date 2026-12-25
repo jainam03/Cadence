@@ -1355,9 +1355,9 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A]">
+    <div className="cadence-shell min-h-screen text-[#171A21]">
       {/* Strictly 3-zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
+      <header className="cadence-header sticky top-0 z-30 border-b">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-6">
           <button
             type="button"
@@ -1365,9 +1365,10 @@ export default function App() {
               setActiveReport(null);
               setView('practice');
             }}
-            className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
-            Cadence
+            <span className="cadence-brand-mark" aria-hidden="true">C</span>
+            <span>Cadence</span>
           </button>
 
           <nav className="hidden items-center gap-6 text-sm font-medium md:flex" aria-label="Main navigation">
@@ -1389,14 +1390,12 @@ export default function App() {
                     if (item.id === 'practice') setActiveReport(null);
                     setView(item.id);
                   }}
-                  className={`relative py-5 transition-colors whitespace-nowrap shrink-0 ${
+                  className={`cadence-nav-item px-3 py-2 transition-colors whitespace-nowrap shrink-0 ${
                     active ? 'text-slate-900' : 'text-slate-500 hover:text-slate-900'
                   }`}
+                  data-active={active}
                 >
                   {item.label}
-                  {active && (
-                    <span className="absolute inset-x-0 bottom-0 h-0.5 bg-blue-700" />
-                  )}
                 </button>
               );
             })}
@@ -1421,7 +1420,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleEndAndEvaluate}
-                className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 rounded-full bg-slate-950 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
                 {activeLoop && activeLoop.currentIndex < activeLoop.questions.length - 1
@@ -1435,7 +1434,7 @@ export default function App() {
                 type="button"
                 onClick={handleStartPracticeClick}
                 disabled={connectionState === 'evaluating'}
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+                className="cadence-primary inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60 whitespace-nowrap shrink-0"
               >
                 {connectionState === 'evaluating' ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1497,7 +1496,7 @@ export default function App() {
         </nav>
       </header>
 
-      <main className="mx-auto max-w-7xl px-6 py-7">
+      <main className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6 lg:px-8">
         <Suspense
           fallback={
             <div className="mx-auto max-w-6xl space-y-4 py-10">
@@ -1629,7 +1628,7 @@ export default function App() {
 
             {/* Pre-session workspace configuration strip */}
             {!isLive && connectionState !== 'evaluating' && !activeLoop && (
-              <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+              <section className="cadence-surface cadence-rise flex flex-col gap-4 rounded-[18px] px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5">
                     <button
@@ -1773,12 +1772,12 @@ export default function App() {
             )}
 
             {/* Two-Zone Sandbox Stage */}
-            <div className="grid gap-6 lg:grid-cols-12 lg:items-stretch">
+            <div className="cadence-rise grid gap-5 lg:grid-cols-12 lg:items-stretch">
               {/* Left Stage (~60% width) */}
-              <section className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-7 lg:col-span-7">
+              <section className="cadence-studio flex min-h-[620px] flex-col justify-between rounded-[22px] p-6 text-white sm:p-8 lg:col-span-8">
                 <div className="space-y-6">
                   {/* Coach Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
                     <div className="flex items-center gap-3.5">
                       {!avatarFailed ? (
                         <img
@@ -1794,16 +1793,16 @@ export default function App() {
                         </div>
                       )}
                       <div>
-                        <p className="font-display text-sm font-semibold text-slate-900">
+                        <p className="font-display text-sm font-semibold text-white">
                           {selectedVoice.label} · Mock Interviewer
                         </p>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-slate-400">
                           {TRACK_LABELS[track]} · {LEVEL_LABELS[level]} · {selectedQuestion.framework}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 font-mono text-xs text-slate-500 tabular-nums">
+                    <div className="flex items-center gap-3 font-mono text-xs text-slate-400 tabular-nums">
                       <span>{formatDuration(elapsedSeconds)}</span>
                       <span aria-hidden="true">/</span>
                       <span>{formatDuration(selectedQuestion.targetSeconds)} target</span>
@@ -1812,19 +1811,19 @@ export default function App() {
 
                   {/* Active Prompt */}
                   <div className="space-y-3">
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
+                    <div className="flex items-center gap-2 text-xs text-slate-400">
                       <span>{selectedQuestion.category}</span>
                       <span aria-hidden="true">·</span>
                       <span>{selectedQuestion.title}</span>
                     </div>
-                    <h1 className="font-display text-2xl font-semibold leading-snug tracking-tight text-slate-900 text-balance md:text-[26px]">
+                    <h1 className="font-display text-2xl font-semibold leading-snug tracking-tight text-white text-balance md:text-[30px]">
                       {selectedQuestion.prompt}
                     </h1>
 
                     <button
                       type="button"
                       onClick={() => setShowCues((prev) => !prev)}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-900"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-300 hover:text-white"
                     >
                       {showCues ? (
                         <ChevronUp className="h-3.5 w-3.5" />
@@ -1835,10 +1834,10 @@ export default function App() {
                     </button>
 
                     {showCues && (
-                      <ul className="space-y-1.5 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-600">
+                      <ul className="space-y-1.5 border-t border-white/10 pt-3 text-xs leading-relaxed text-slate-300">
                         {selectedQuestion.rubricCues.map((cue, idx) => (
                           <li key={idx} className="flex gap-2.5">
-                            <span className="font-mono text-slate-400 tabular-nums">
+                            <span className="font-mono text-slate-500 tabular-nums">
                               0{idx + 1}
                             </span>
                             <span>{cue}</span>
@@ -1850,7 +1849,7 @@ export default function App() {
                 </div>
 
                 {/* Acoustic Visualizer Stage */}
-                <div className="mt-8 rounded-xl bg-slate-50 px-6 py-7">
+                <div className="mt-8 rounded-[18px] border border-white/10 bg-white/[0.045] px-5 py-5 backdrop-blur-sm sm:px-6">
                   <div className="mb-3 flex items-center justify-between text-xs">
                     <span className={`inline-flex items-center gap-1.5 font-medium ${statusDisplay.tone}`}>
                       {statusDisplay.icon}
@@ -1874,10 +1873,10 @@ export default function App() {
                 </div>
 
                 {/* Stage Controls */}
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5">
                   {!isLive ? (
                     <>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-400">
                         {practiceMode === 'loop' && !activeLoop
                           ? `Runs ${loopCount} sequential live voice rounds with background evaluation and a combined summary.`
                           : 'Speak out loud as in a real interview. Press M to mute anytime.'}
@@ -1886,7 +1885,7 @@ export default function App() {
                         type="button"
                         onClick={handleStartPracticeClick}
                         disabled={connectionState === 'evaluating'}
-                        className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+                        className="cadence-primary inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60 whitespace-nowrap shrink-0"
                       >
                         {connectionState === 'evaluating' ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -1972,9 +1971,9 @@ export default function App() {
               </section>
 
               {/* Right Live Pacing & Transcript Deck (~40% width) */}
-              <aside className="flex max-h-[680px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white lg:col-span-5">
+              <aside className="cadence-surface flex max-h-[620px] flex-col overflow-hidden rounded-[22px] lg:col-span-4">
                 {/* Live Cadence Readout */}
-                <div className="border-b border-slate-200 bg-slate-50/70 px-5 py-4">
+                <div className="border-b border-[#DFE3DA] bg-[#F8F9F6] px-5 py-4">
                   <div className="grid grid-cols-3 gap-3">
                     <div>
                       <p className="text-[11px] font-medium text-slate-500">Cadence</p>

@@ -145,7 +145,7 @@ export function LoopSummaryView({
       </div>
 
       {/* Loop Overview Header */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
+      <section className="cadence-surface cadence-rise rounded-[22px] p-6 sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">

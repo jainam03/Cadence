@@ -104,15 +104,16 @@ export function LandingPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A]">
+    <div className="cadence-shell min-h-screen text-[#171A21]">
       {/* Strictly 3-zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 backdrop-blur-sm">
+      <header className="cadence-header sticky top-0 z-40 border-b backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-6">
           <a
             href="#top"
-            className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
-            Cadence
+            <span className="cadence-brand-mark" aria-hidden="true">C</span>
+            <span>Cadence</span>
           </a>
 
           <nav
@@ -149,7 +150,7 @@ export function LandingPage({
             <button
               type="button"
               onClick={onStartSignup}
-              className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors hover:bg-blue-800"
+              className="cadence-primary inline-flex items-center justify-center rounded-full px-5 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0"
             >
               Start Practicing
             </button>
@@ -225,7 +226,7 @@ export function LandingPage({
                 <button
                   type="button"
                   onClick={onStartSignup}
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
+                  className="cadence-primary inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-white"
                 >
                   Create Free Account
                   <ArrowRight className="h-4 w-4" />

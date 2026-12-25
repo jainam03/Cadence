@@ -125,7 +125,7 @@ export function FeedbackReportView({
       </div>
 
       {/* Hero Summary */}
-      <section className="grid gap-8 rounded-2xl border border-slate-200 bg-white p-7 md:grid-cols-12 md:items-center">
+      <section className="cadence-surface cadence-rise grid gap-8 rounded-[22px] p-7 md:grid-cols-12 md:items-center">
         <div className="space-y-3 md:col-span-8">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span>{TRACK_LABELS[session.track]}</span>
@@ -184,7 +184,7 @@ export function FeedbackReportView({
         ].map((stat) => (
           <div
             key={stat.label}
-            className="rounded-xl border border-slate-200 bg-white px-5 py-4"
+            className="cadence-surface rounded-[16px] px-5 py-4"
           >
             <p className="text-xs text-slate-500">{stat.label}</p>
             <p className="mt-1 font-mono text-2xl font-semibold text-slate-900 tabular-nums">

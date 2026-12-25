@@ -155,7 +155,7 @@ export function HistoryView({
   if (sessions.length === 0) {
     return (
       <div className="mx-auto max-w-4xl py-16">
-        <div className="rounded-2xl border border-slate-200 bg-white px-8 py-16 text-center">
+        <div className="cadence-surface rounded-[22px] px-8 py-16 text-center">
           <h1 className="font-display text-2xl font-semibold text-slate-900">
             No completed sessions yet
           </h1>
@@ -333,13 +333,13 @@ export function HistoryView({
 
       {/* Aggregate KPI Strip */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white px-5 py-4">
+        <div className="cadence-surface rounded-[16px] px-5 py-4">
           <p className="text-xs text-slate-500">Sessions Shown</p>
           <p className="mt-1 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
             {filteredSessions.length}
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-5 py-4">
+        <div className="cadence-surface rounded-[16px] px-5 py-4">
           <p className="text-xs text-slate-500">Average Score</p>
           <div className="mt-1 flex items-baseline gap-2">
             <p className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
@@ -358,13 +358,13 @@ export function HistoryView({
             )}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-5 py-4">
+        <div className="cadence-surface rounded-[16px] px-5 py-4">
           <p className="text-xs text-slate-500">Average Pace</p>
           <p className="mt-1 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
             {stats.avgWpm > 0 ? `${stats.avgWpm} WPM` : 'N/A'}
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-5 py-4">
+        <div className="cadence-surface rounded-[16px] px-5 py-4">
           <p className="text-xs text-slate-500">Fillers per Minute</p>
           <p className="mt-1 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
             {stats.avgFillerRate}
@@ -376,7 +376,7 @@ export function HistoryView({
       {ordered.length >= 2 && (
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Score & Dimension Trajectory */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6">
+          <section className="cadence-surface rounded-[18px] p-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-900">
@@ -506,7 +506,7 @@ export function HistoryView({
           </section>
 
           {/* Speaking Cadence & Filler Rate */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6">
+          <section className="cadence-surface rounded-[18px] p-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-900">
@@ -762,7 +762,7 @@ export function HistoryView({
 
       {/* Track Breakdown */}
       {trackBreakdown.length > 0 && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <section className="cadence-surface overflow-hidden rounded-[18px]">
           <div className="border-b border-slate-200 px-6 py-4">
             <h2 className="font-display text-base font-semibold text-slate-900">
               Performance by Track
@@ -806,7 +806,7 @@ export function HistoryView({
 
       {/* Completed Mock Interview Loops */}
       {loops.length > 0 && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <section className="cadence-surface overflow-hidden rounded-[18px]">
           <div className="flex items-center gap-2 border-b border-slate-200 px-6 py-4">
             <Layers className="h-4 w-4 text-blue-700" />
             <h2 className="font-display text-base font-semibold text-slate-900">
@@ -875,7 +875,7 @@ export function HistoryView({
       )}
 
       {/* Sessions Table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <div className="cadence-surface overflow-hidden rounded-[18px]">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[680px] text-left text-sm">
             <thead>
